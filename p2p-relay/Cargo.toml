@@ -18,7 +18,7 @@ log = { workspace = true, features = ["std"] }
 # Same major version as the Prometheus registry of Substrate nodes.
 prometheus = { version = "0.13", default-features = false }
 rustls = { version = "0.23", default-features = false, features = ["ring"] }
-tokio = { workspace = true }
+tokio = { workspace = true, features = ["macros"] }
 
 [dev-dependencies]
 iroh-base = "1"

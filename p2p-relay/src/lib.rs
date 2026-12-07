@@ -47,7 +47,13 @@ pub trait ChainView: Send + Sync + 'static {
 
 	/// Hash of the current best block.
 	fn best_hash(&self) -> Self::Hash;
-	/// Role bits (`acurast_p2p_proto::ROLE_*`) of the endpoint `id` at block `at`.
+	/// Whether the endpoint `id` is registered or is a relay node at block `at`.
+	///
+	/// Called for every connecting endpoint before [`ChainView::roles`], so it must be cheap: a
+	/// plain storage read, not a runtime call.
+	fn is_known(&self, at: Self::Hash, id: &EndpointId) -> Result<bool, String>;
+	/// Role bits (`acurast_p2p_proto::ROLE_*`) of the endpoint `id` at block `at`. Called only for
+	/// endpoints that [`ChainView::is_known`] reports.
 	fn roles(&self, at: Self::Hash, id: &EndpointId) -> Result<u8, String>;
 	/// Relay nodes listed at block `at`.
 	fn relay_nodes(&self, at: Self::Hash) -> Result<Vec<RelayNodeInfo>, String>;
@@ -75,16 +81,18 @@ pub struct Tasks {
 
 /// The tasks of the relay node with the node key `node_secret`, reading the chain from `chain`.
 ///
-/// `best_blocks` yields every new best block. `finalized_blocks` yields every finalized block,
-/// including those finality skipped: assignment notices are sent only for finalized blocks, so
-/// they never point processors at assignments that a reorg drops. The metrics of the processors'
-/// network reports go to `prometheus` when given.
+/// `best_blocks` yields every new best block. `finalized_blocks` yields the finalized blocks to
+/// send assignment notices for: only finalized blocks, so notices never point processors at
+/// assignments that a reorg drops. `removed_endpoints` yields, for imported blocks, the endpoints
+/// whose registration or relay entry the block removed: the relay disconnects those that are no
+/// longer known. The metrics of the processors' network reports go to `prometheus` when given.
 pub fn tasks<C: ChainView>(
 	setup: RelaySetup,
 	node_secret: [u8; 32],
 	chain: Arc<C>,
 	best_blocks: impl Stream<Item = C::Hash> + Send + Unpin + 'static,
 	finalized_blocks: impl Stream<Item = C::Hash> + Send + Unpin + 'static,
+	removed_endpoints: impl Stream<Item = (C::Hash, Vec<EndpointId>)> + Send + Unpin + 'static,
 	prometheus: Option<&prometheus::Registry>,
 ) -> Tasks {
 	let RelaySetup { mut server, mut allow, hostname, endpoint, behind_tunnel } = setup;
@@ -98,7 +106,7 @@ pub fn tasks<C: ChainView>(
 	let telemetry = Telemetry::new(chain.clone(), access.clone(), prometheus);
 
 	Tasks {
-		relay: Box::pin(server::run(server, behind_tunnel)),
+		relay: Box::pin(server::run(server, behind_tunnel, access.clone(), removed_endpoints)),
 		endpoint: Box::pin(endpoint::run(
 			node_secret,
 			endpoint,

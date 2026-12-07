@@ -8,12 +8,13 @@ use std::{
 	time::Duration,
 };
 
+use futures::{Stream, StreamExt};
 use iroh_relay::server::{
-	AcmeConfig, CertConfig, ClientRateLimit, QuicConfig, RelayConfig, Server, ServerConfig,
-	TlsConfig,
+	clients::Clients, AcmeConfig, CertConfig, ClientRateLimit, QuicConfig, RelayConfig, Server,
+	ServerConfig, TlsConfig,
 };
 
-use crate::{endpoint::EndpointSetup, EndpointId};
+use crate::{endpoint::EndpointSetup, ChainAccessControl, ChainView, EndpointId};
 
 const LOG_TARGET: &str = "p2p-relay";
 
@@ -181,8 +182,14 @@ pub fn build_config(options: RelayOptions) -> Result<RelaySetup, String> {
 	})
 }
 
-/// Runs the relay until it stops.
-pub(crate) async fn run(mut config: ServerConfig, behind_tunnel: Option<BehindTunnel>) {
+/// Runs the relay until it stops, disconnecting the endpoints that `removed_endpoints` reports
+/// and `access` no longer admits.
+pub(crate) async fn run<C: ChainView>(
+	mut config: ServerConfig,
+	behind_tunnel: Option<BehindTunnel>,
+	access: Arc<ChainAccessControl<C>>,
+	mut removed_endpoints: impl Stream<Item = (C::Hash, Vec<EndpointId>)> + Unpin,
+) {
 	if let (Some(behind), Some(relay)) = (behind_tunnel, config.relay.as_mut()) {
 		relay.tls = Some(tunnel_tls(&behind).await);
 	}
@@ -200,10 +207,38 @@ pub(crate) async fn run(mut config: ServerConfig, behind_tunnel: Option<BehindTu
 		server.https_addr(),
 		server.quic_addr(),
 	);
-	match server.join().await {
+	let clients = server.relay_service().map(|relay| relay.clients().clone());
+	let result = loop {
+		tokio::select! {
+			result = server.join() => break result,
+			Some((at, ids)) = removed_endpoints.next(), if clients.is_some() => {
+				let clients = clients.as_ref().expect("checked by the select guard");
+				disconnect_removed(clients, access.as_ref(), at, &ids);
+			},
+		}
+	};
+	match result {
 		Ok(Ok(())) => log::warn!(target: LOG_TARGET, "iroh relay stopped"),
 		Ok(Err(e)) => log::error!(target: LOG_TARGET, "iroh relay stopped with error: {e:?}"),
 		Err(e) => log::error!(target: LOG_TARGET, "iroh relay task failed: {e:?}"),
+	}
+}
+
+/// Ends the connections of the endpoints in `ids` that block `at` removed. Access is checked only
+/// when an endpoint connects, so without this a removed endpoint keeps its connection.
+pub(crate) fn disconnect_removed<C: ChainView>(
+	clients: &Clients,
+	access: &ChainAccessControl<C>,
+	at: C::Hash,
+	ids: &[EndpointId],
+) {
+	for id in ids.iter().filter(|id| access.is_removed(at, id)) {
+		let Ok(endpoint) = iroh::EndpointId::from_bytes(id) else {
+			continue;
+		};
+		if clients.disconnect(endpoint, None) {
+			log::info!(target: LOG_TARGET, "Disconnected endpoint {endpoint}: removed on chain");
+		}
 	}
 }
 

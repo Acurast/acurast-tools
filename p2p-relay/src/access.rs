@@ -54,7 +54,8 @@ impl<C: ChainView> ChainAccessControl<C> {
 			}
 		}
 
-		let roles = self.chain.roles(best, id)?;
+		// Unknown ids get no roles without a runtime call: anyone can connect with a fresh key.
+		let roles = if self.chain.is_known(best, id)? { self.chain.roles(best, id)? } else { 0 };
 
 		let mut cache = self.cache.lock().expect("role cache lock poisoned");
 		if cache.at == Some(best) {
@@ -64,6 +65,14 @@ impl<C: ChainView> ChainAccessControl<C> {
 			cache.roles.insert(*id, roles);
 		}
 		Ok(roles)
+	}
+}
+
+impl<C: ChainView> ChainAccessControl<C> {
+	/// Whether the connections of `id` must end because block `at` removed it: it is neither
+	/// allowed nor known any more. A failed read keeps the connections.
+	pub(crate) fn is_removed(&self, at: C::Hash, id: &EndpointId) -> bool {
+		!self.allow.contains(id) && self.chain.is_known(at, id) == Ok(false)
 	}
 }
 
@@ -185,6 +194,13 @@ mod tests {
 	use crate::{AssignmentNotices, RelayNodeInfo};
 
 	async fn connect(url: &RelayUrl, key: SecretKey) -> bool {
+		client(url, key).await.is_ok()
+	}
+
+	async fn client(
+		url: &RelayUrl,
+		key: SecretKey,
+	) -> Result<iroh_relay::client::Client, iroh_relay::client::ConnectError> {
 		let tls = rustls::ClientConfig::builder_with_provider(Arc::new(
 			rustls::crypto::ring::default_provider(),
 		))
@@ -196,7 +212,6 @@ mod tests {
 			.tls_client_config(tls)
 			.connect()
 			.await
-			.is_ok()
 	}
 
 	/// Chain state kept in memory; the best block changes with [`MockChain::new_block`].
@@ -231,6 +246,10 @@ mod tests {
 
 		fn best_hash(&self) -> u64 {
 			self.block.load(Ordering::SeqCst) as u64
+		}
+
+		fn is_known(&self, _at: u64, id: &EndpointId) -> Result<bool, String> {
+			Ok(self.roles.lock().unwrap().get(id).is_some_and(|roles| *roles != 0))
 		}
 
 		fn roles(&self, _at: u64, id: &EndpointId) -> Result<u8, String> {
@@ -294,6 +313,35 @@ mod tests {
 		assert!(connect(&url, allowed).await, "allowlisted endpoint must be admitted");
 	}
 
+	#[tokio::test]
+	async fn endpoints_removed_on_chain_are_disconnected() {
+		use futures::StreamExt;
+
+		let removed = SecretKey::generate();
+		let id = *removed.public().as_bytes();
+		let chain = Arc::new(MockChain::default());
+		chain.set_roles(id, ROLE_REGISTERED);
+		let access = Arc::new(ChainAccessControl::new(chain.clone(), &[]));
+		let mut relay = RelayConfig::new((Ipv4Addr::LOCALHOST, 0));
+		relay.access = access.clone();
+		let mut config = ServerConfig::default();
+		config.relay = Some(relay);
+		let server = Server::spawn(config).await.unwrap();
+		let url: RelayUrl = format!("http://{}", server.http_addr().unwrap()).parse().unwrap();
+		let mut connection = client(&url, removed).await.unwrap();
+
+		chain.set_roles(id, 0);
+		chain.new_block();
+		let clients = server.relay_service().unwrap().clients();
+		crate::server::disconnect_removed(clients, access.as_ref(), chain.best_hash(), &[id]);
+
+		let ended = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+			while let Some(Ok(_)) = connection.next().await {}
+		})
+		.await;
+		assert!(ended.is_ok(), "the removed endpoint must be disconnected");
+	}
+
 	#[test]
 	fn roles_are_cached_until_the_next_block() {
 		let id = [7; 32];
@@ -309,7 +357,30 @@ mod tests {
 
 		chain.new_block();
 		assert_eq!(access.chain_roles(&id), Ok(0));
-		assert_eq!(chain.role_queries.load(Ordering::SeqCst), 2);
+		// No longer known: no runtime call.
+		assert_eq!(chain.role_queries.load(Ordering::SeqCst), 1);
+	}
+
+	#[test]
+	fn unknown_endpoints_get_no_roles_without_a_runtime_call() {
+		let chain = Arc::new(MockChain::default());
+		let access = ChainAccessControl::new(chain.clone(), &[]);
+
+		assert_eq!(access.chain_roles(&[9; 32]), Ok(0));
+		assert_eq!(chain.role_queries.load(Ordering::SeqCst), 0);
+	}
+
+	#[test]
+	fn only_endpoints_no_longer_known_or_allowed_are_removed() {
+		let (registered, allowed, gone) = ([1; 32], [2; 32], [3; 32]);
+		let chain = Arc::new(MockChain::default());
+		chain.set_roles(registered, ROLE_REGISTERED);
+		let access = ChainAccessControl::new(chain.clone(), &[allowed]);
+		let at = chain.best_hash();
+
+		assert!(!access.is_removed(at, &registered));
+		assert!(!access.is_removed(at, &allowed));
+		assert!(access.is_removed(at, &gone));
 	}
 
 	#[test]
