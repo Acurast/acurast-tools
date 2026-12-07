@@ -36,8 +36,9 @@ const LOG_TARGET: &str = "p2p-telemetry";
 const CLOSE_TIMEOUT: Duration = Duration::from_secs(10);
 /// A processor whose latest report is older than this is no longer counted in the metrics.
 const REPORT_EXPIRY: Duration = Duration::from_secs(2 * TELEMETRY_INTERVAL_SECS + 5 * 60);
-/// Minimum time between two recomputations of the per-group gauges.
-const GAUGE_REFRESH: Duration = Duration::from_secs(30);
+/// Minimum time between two drops of old reports, each followed by a recomputation of the
+/// per-group gauges.
+const REFRESH_INTERVAL: Duration = Duration::from_secs(30);
 
 /// Serves `acurast/telemetry/1`: accepts the reports of processors.
 pub struct Telemetry<C> {
@@ -64,11 +65,11 @@ impl<C> std::fmt::Debug for Telemetry<C> {
 	}
 }
 
-/// The latest report of every processor, and when the gauges were last computed from them.
+/// The latest report of every processor, and when old reports were last dropped.
 #[derive(Default)]
 struct State {
 	latest: HashMap<EndpointId, (Instant, TelemetryReport)>,
-	gauges_refreshed: Option<Instant>,
+	refreshed: Option<Instant>,
 }
 
 impl<C: ChainView> Telemetry<C> {
@@ -98,13 +99,16 @@ impl<C: ChainView> Telemetry<C> {
 		state.latest.insert(from, (now, report.clone()));
 		if let Some(metrics) = &self.metrics {
 			metrics.count_connections(report);
-			if state.gauges_refreshed.is_none_or(|at| now.duration_since(at) >= GAUGE_REFRESH) {
-				state
-					.latest
-					.retain(|_, (received, _)| now.duration_since(*received) < REPORT_EXPIRY);
+		}
+		// Old reports are dropped with or without metrics: the map also serves `TooOften`.
+		if state.refreshed.is_none_or(|at| now.duration_since(at) >= REFRESH_INTERVAL) {
+			state
+				.latest
+				.retain(|_, (received, _)| now.duration_since(*received) < REPORT_EXPIRY);
+			if let Some(metrics) = &self.metrics {
 				metrics.set_processors(state.latest.values().map(|(_, report)| report));
-				state.gauges_refreshed = Some(now);
 			}
+			state.refreshed = Some(now);
 		}
 		reply
 	}
@@ -343,6 +347,9 @@ mod tests {
 		fn best_hash(&self) -> u64 {
 			0
 		}
+		fn is_known(&self, _: u64, _: &EndpointId) -> Result<bool, String> {
+			unreachable!()
+		}
 		fn roles(&self, _: u64, _: &EndpointId) -> Result<u8, String> {
 			unreachable!()
 		}
@@ -428,6 +435,26 @@ mod tests {
 		assert_eq!(metrics.reports.with_label_values(&["forbidden"]).get(), 1);
 		assert_eq!(metrics.reports.with_label_values(&["too_often"]).get(), 1);
 		assert_eq!(metrics.reports.with_label_values(&["invalid"]).get(), 1);
+	}
+
+	#[test]
+	fn old_reports_are_dropped_without_metrics() {
+		let telemetry = Telemetry::new(Arc::new(NoChain), Arc::new(Roles1IsProcessor), None);
+		let now = Instant::now();
+		telemetry.handle([1; 32], &report(open(), 0, 0), now);
+		assert_eq!(telemetry.state.lock().unwrap().latest.len(), 1);
+
+		// Another processor reports after the first one's report expired.
+		struct AllProcessors;
+		impl RoleSource for AllProcessors {
+			fn roles(&self, _: &[u8; 32]) -> Result<u8, String> {
+				Ok(ROLE_PROCESSOR | 1)
+			}
+		}
+		let telemetry = Telemetry { roles: Arc::new(AllProcessors), ..telemetry };
+		telemetry.handle([2; 32], &report(open(), 0, 0), now + REPORT_EXPIRY);
+		let state = telemetry.state.lock().unwrap();
+		assert_eq!(state.latest.keys().collect::<Vec<_>>(), vec![&[2; 32]]);
 	}
 
 	#[test]
