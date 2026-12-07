@@ -12,7 +12,7 @@ let systemFrameworks: [LinkerSetting] = [
 ]
 
 let package = Package(
-    name: "AcurastProcessorLibs",
+    name: "AcurastTools",
     platforms: [
         .iOS("15.6"),
     ],
