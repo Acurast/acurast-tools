@@ -1,4 +1,4 @@
-# acurast-processor-libs
+# acurast-tools
 
 Rust libraries of the Acurast processors (Android and iOS), in one workspace so the apps can ship them
 as a single native library.
@@ -30,7 +30,7 @@ benchmark.
 
 | platform | build | the app depends on |
 |---|---|---|
-| Android | `make android` (JDK 17, NDK 29.0.14206865, `android/local.properties` with `sdk.dir`); JitPack builds release tags with `jitpack.yml` | `com.github.Acurast:acurast-processor-libs:<tag>`: one AAR with the native library, the uniffi Kotlin bindings (`uniffi.acurast_p2p_ffi`, `uniffi.acurast_sr25519`), `com.acurast.p2p` and the benchmark (`com.acurast.bench`, JNI glue `libacubench.so` linked to the native library) |
+| Android | `make android` (JDK 17, NDK 29.0.14206865, `android/local.properties` with `sdk.dir`); JitPack builds release tags with `jitpack.yml` | `com.github.Acurast:acurast-tools:<tag>`: one AAR with the native library, the uniffi Kotlin bindings (`uniffi.acurast_p2p_ffi`, `uniffi.acurast_sr25519`), `com.acurast.p2p` and the benchmark (`com.acurast.bench`, JNI glue `libacubench.so` linked to the native library) |
 | iOS | `make ios` (Xcode); the xcframework and the Swift bindings are committed | Swift package of this repo, products `AcurastP2P`, `AcurastSr25519`, `AcurastSDK`, `Acubench`. The C module of all of them is `AcurastProcessorFFI`, named after the xcframework because Xcode finds no other name |
 
 Release builds use link-time optimization: without it the iOS simulator library is above GitHub's
@@ -40,8 +40,8 @@ Run `make ios` and commit `ios/` whenever the Rust code of the libraries or thei
 
 ## Releasing a version
 
-GitLab (`papers/acurast/acurast-processor-libs`) is the main repository. It is push-mirrored, branches
-and tags, to the public `github.com/Acurast/acurast-processor-libs`, where JitPack and Swift Package
+GitLab (`papers/acurast/acurast-tools`) is the main repository. It is push-mirrored, branches
+and tags, to the public `github.com/Acurast/acurast-tools`, where JitPack and Swift Package
 Manager read it.
 
 1. With the Rust changes, run `make ios` and commit `ios/` in the same merge request, so the Swift
@@ -52,10 +52,10 @@ Manager read it.
    The mirror copies it to GitHub within a few minutes ("Update now" in GitLab's mirror settings
    forces it).
 4. JitPack builds the AAR the first time the version is requested (about 10 minutes): open
-   `https://jitpack.io/#Acurast/acurast-processor-libs/0.1.3` or request the POM, and check the build
+   `https://jitpack.io/#Acurast/acurast-tools/0.1.3` or request the POM, and check the build
    log there if it fails.
-5. Update the apps: `acurastProcessorLibs` in the Android app's `gradle/libs.versions.toml`, and the
-   exact version of the `acurast-processor-libs` package in the iOS app (commit its
+5. Update the apps: `acurastTools` in the Android app's `gradle/libs.versions.toml`, and the
+   exact version of the `acurast-tools` package in the iOS app (commit its
    `Package.resolved`).
 
 Never move or reuse a tag: Swift Package Manager remembers the commit of each version, and JitPack

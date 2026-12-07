@@ -79,7 +79,7 @@ publishing {
     publications {
         register<MavenPublication>("maven") {
             groupId = "com.github.acurast"
-            artifactId = "acurast-processor-libs"
+            artifactId = "acurast-tools"
             version = libraryVersion
 
             afterEvaluate {

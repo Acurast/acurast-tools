@@ -20,5 +20,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "acurast-processor-libs"
+rootProject.name = "acurast-tools"
 include(":lib")

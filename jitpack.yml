@@ -1,4 +1,4 @@
-# Android library com.github.acurast:acurast-processor-libs:<tag>, built by JitPack from GitHub.
+# Android library com.github.acurast:acurast-tools:<tag>, built by JitPack from GitHub.
 before_install:
   - sdk install java 17.0.9-tem
   - sdk use java 17.0.9-tem
