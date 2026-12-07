@@ -2,6 +2,7 @@
 members = [
 	"p2p-proto",
 	"p2p-registry",
+	"p2p-relay",
 	"p2p/acurast-p2p",
 	"p2p/acurast-p2p-cli",
 	"p2p/acurast-p2p-ffi",
@@ -23,6 +24,7 @@ edition = "2024"
 acurast-p2p = { path = "p2p/acurast-p2p" }
 acurast-p2p-proto = { path = "p2p-proto", default-features = false }
 acurast-p2p-registry = { path = "p2p-registry" }
+acurast-p2p-relay = { path = "p2p-relay" }
 async-trait = "0.1"
 hex-literal = { version = "0.4", default-features = false }
 iroh = "=1.2.0"

@@ -1,19 +1,20 @@
 # acurast-tools
 
-Rust libraries of the Acurast processors (Android and iOS), in one workspace so the apps can ship them
-as a single native library.
+Rust libraries of the Acurast processors (Android and iOS) and of the P2P relay nodes, in one
+workspace so the apps can ship them as a single native library.
 
 | folder | what |
 |---|---|
 | `p2p-proto` | Protocol definitions of the P2P layer, shared with the chain and the relay nodes |
 | `p2p-registry` | Registry of the P2P layer, served by relay nodes |
+| `p2p-relay` | Relay node of the P2P layer, run by Acurast nodes started as relays |
 | `p2p` | P2P layer of the processors (library, FFI bindings, CLI for managers) |
 | `rust-sdk` | Acurast SDK (light client) |
 | `benchmark` | Device benchmark |
 | `sr25519` | sr25519 keys of Substrate wallets' recovery phrases (polkadot-js, SubWallet, Talisman, AirGap Vault), on `schnorrkel` and `substrate-bip39` |
 | `processor-ffi` | The single native library for the apps: bindings of the P2P layer, sr25519, the SDK (not on Android) and the benchmark |
 
-Each folder was imported from its original repository with `git subtree`, keeping its history.
+The folders were imported from their original repositories with `git subtree`, keeping their history, except `p2p-relay`, which comes from the Acurast node.
 
 ## Build and test
 

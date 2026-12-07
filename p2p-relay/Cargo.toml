@@ -1,0 +1,26 @@
+[package]
+name = "acurast-p2p-relay"
+description = "Relay node of the Acurast P2P layer (iroh): the relay server with on-chain access control, the registry, assignment notices and network reports."
+license = "MIT"
+authors = { workspace = true }
+version = { workspace = true }
+repository = { workspace = true }
+edition = "2021"
+
+[dependencies]
+acurast-p2p-proto = { workspace = true, features = ["std"] }
+acurast-p2p-registry = { workspace = true }
+futures = "0.3"
+hex = "0.4"
+iroh = { workspace = true }
+iroh-relay = { workspace = true, features = ["server"] }
+log = { workspace = true, features = ["std"] }
+# Same major version as the Prometheus registry of Substrate nodes.
+prometheus = { version = "0.13", default-features = false }
+rustls = { version = "0.23", default-features = false, features = ["ring"] }
+tokio = { workspace = true }
+
+[dev-dependencies]
+iroh-base = "1"
+iroh-dns = "1"
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
