@@ -1,4 +1,4 @@
-//! The relay node's own iroh endpoint. Identified by the node key, it is reached through this
+//! The relay node's own P2P endpoint. Identified by the node key, it is reached through this
 //! node's relay, serves the registry to registered endpoints and sends assignment notices to the
 //! processors whose records it holds.
 

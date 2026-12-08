@@ -1,4 +1,4 @@
-//! The registry as a protocol of an iroh endpoint: one request and one response per bi stream.
+//! The registry as a protocol of a P2P endpoint: one request and one response per stream.
 
 use std::{
 	sync::{Arc, Mutex},

@@ -1,6 +1,6 @@
 [package]
 name = "acurast-p2p-proto"
-description = "Shared protocol definitions of the Acurast P2P layer (iroh): ALPNs, tags, messages, framing."
+description = "Shared protocol definitions of the Acurast P2P layer: ALPNs, tags, messages, framing."
 license = "MIT"
 authors = { workspace = true }
 version = { workspace = true }

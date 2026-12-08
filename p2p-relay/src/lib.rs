@@ -1,9 +1,9 @@
 //! Relay node of the Acurast P2P layer, run by Acurast nodes started as relays.
 //!
-//! - An iroh relay: processors keep a connection to it, it introduces peers to each other and
-//!   forwards their traffic when no direct path is possible. QUIC address discovery tells clients
-//!   their public address. It admits only endpoints registered on chain or listed as relay nodes.
-//! - The node's own iroh endpoint, which serves the registry, sends assignment notices to
+//! - A relay: processors keep a connection to it, it introduces peers to each other and forwards
+//!   their traffic when no direct path is possible, and it tells clients their public address. It
+//!   admits only endpoints registered on chain or listed as relay nodes.
+//! - The node's own P2P endpoint, which serves the registry, sends assignment notices to
 //!   processors and accepts their network reports.
 //!
 //! The crate does not depend on the chain: the node gives it the chain state through
@@ -71,7 +71,7 @@ pub type Task = Pin<Box<dyn Future<Output = ()> + Send>>;
 
 /// The tasks of the relay node, see [`tasks`].
 pub struct Tasks {
-	/// The iroh relay.
+	/// The relay.
 	pub relay: Task,
 	/// The node's endpoint: registry, assignment notices, network reports.
 	pub endpoint: Task,

@@ -21,7 +21,7 @@ frame-metadata = { version = "23", default-features = false, features = ["curren
 hex = "0.4"
 parity-scale-codec = { workspace = true }
 reqwest = { version = "0.13", default-features = false, features = ["json", "rustls-no-provider"] }
-# TLS with ring, the provider iroh already uses: no second crypto library in the build.
+# TLS with ring, the provider already in the build: no second crypto library.
 rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
 scale-info = { version = "2", default-features = false, features = ["std"] }
 serde_json = "1"

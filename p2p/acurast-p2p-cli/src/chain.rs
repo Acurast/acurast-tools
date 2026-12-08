@@ -31,7 +31,7 @@ impl Rpc {
         } else {
             url.to_owned()
         };
-        // TLS with ring, as iroh. Fails only if a provider is already installed, which is then
+        // TLS with ring, as the rest of the build. Fails only if a provider is already installed, which is then
         // used instead.
         let _ = rustls::crypto::ring::default_provider().install_default();
         Self {

@@ -1,4 +1,4 @@
-//! The processor's iroh endpoint, connected only to the relays listed on chain.
+//! The processor's P2P endpoint, connected only to the relays listed on chain.
 
 use std::sync::{Arc, Mutex};
 
@@ -16,9 +16,9 @@ use crate::{
     telemetry::{ConnectionCounter, TelemetryTask},
 };
 
-/// iroh endpoint of a processor (or any other registered peer).
+/// P2P endpoint of a processor (or any other registered peer).
 ///
-/// It uses only the given relays, never iroh's public ones, so peers reach it through the Acurast
+/// It uses only the given relays, never public third-party ones, so peers reach it through the Acurast
 /// relays or directly. Its address is published to the registry on the relay nodes, and the
 /// addresses of the peers it connects to by id are looked up there.
 pub struct P2pEndpoint {
@@ -181,7 +181,7 @@ impl P2pEndpoint {
         Some(conn)
     }
 
-    /// The underlying iroh endpoint.
+    /// The underlying endpoint.
     pub fn inner(&self) -> &Endpoint {
         &self.endpoint
     }

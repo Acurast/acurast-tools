@@ -19,7 +19,7 @@ pub fn blake2_256(parts: &[&[u8]]) -> [u8; 32] {
 	hasher.finalize().into()
 }
 
-/// Message the iroh key signs to prove possession in `register_endpoint`:
+/// Message the endpoint key signs to prove possession in `register_endpoint`:
 /// `TAG_REGISTER ‖ genesis_hash ‖ SCALE(who)`.
 ///
 /// `who_scale` is the SCALE encoding of the registering account (for `AccountId32`: its 32

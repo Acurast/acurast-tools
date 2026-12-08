@@ -58,7 +58,7 @@ impl From<P2pError> for platform::PlatformError {
     }
 }
 
-/// Secure storage of the iroh seed (Android Keystore, iOS Keychain).
+/// Secure storage of the endpoint seed (Android Keystore, iOS Keychain).
 #[uniffi::export(with_foreign)]
 pub trait KeyStore: Send + Sync {
     /// The stored seed, `null`/`nil` before the first start.
@@ -300,7 +300,7 @@ pub struct P2pNode {
 
 #[uniffi::export(async_runtime = "tokio")]
 impl P2pNode {
-    /// Loads or creates the iroh key, registers it on chain if needed, reads the relays listed on
+    /// Loads or creates the endpoint key, registers it on chain if needed, reads the relays listed on
     /// chain and binds the endpoint.
     #[uniffi::constructor]
     pub async fn start(

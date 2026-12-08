@@ -1,4 +1,4 @@
-//! The processor's iroh key and its registration on chain.
+//! The processor's endpoint key and its registration on chain.
 
 use std::time::Duration;
 
@@ -15,7 +15,7 @@ const REGISTRATION_POLL_INTERVAL: Duration = Duration::from_secs(3);
 /// How long a submitted registration may take to show up on chain.
 const REGISTRATION_TIMEOUT: Duration = Duration::from_secs(120);
 
-/// Loads the iroh key, or creates and stores a new one on the first start.
+/// Loads the endpoint key, or creates and stores a new one on the first start.
 pub(crate) fn load_or_create_key(store: &dyn KeyStore) -> Result<SecretKey, Error> {
     if let Some(seed) = store.load_seed()? {
         let seed: [u8; 32] = seed.try_into().map_err(|_| Error::InvalidSeed)?;
@@ -26,7 +26,7 @@ pub(crate) fn load_or_create_key(store: &dyn KeyStore) -> Result<SecretKey, Erro
     Ok(key)
 }
 
-/// Loads the iroh key like [`load_or_create_key`], but replaces it with a new one when another
+/// Loads the endpoint key like [`load_or_create_key`], but replaces it with a new one when another
 /// account registered it. The key can outlive the processor account (the iOS Keychain keeps it
 /// when the app is paired again and gets a new account), while an endpoint belongs to the account
 /// that registered it: the new account could never register the old key.

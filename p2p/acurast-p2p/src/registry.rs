@@ -1,5 +1,5 @@
 //! Client of the registry served by the relay nodes. It publishes where this endpoint can be
-//! reached and finds where other endpoints can be reached, as iroh's address lookup.
+//! reached and finds where other endpoints can be reached, as the endpoint's address lookup.
 //!
 //! Each record is held by the two relays chosen by rendezvous hashing over the relays listed on
 //! chain: this endpoint registers at both and refreshes its record before it expires; a lookup
@@ -34,7 +34,7 @@ use tokio::{
 
 use crate::relays::Relay;
 
-/// Name of this lookup in iroh's results.
+/// Name of this lookup in the address lookup results.
 const PROVENANCE: &str = "acurast-registry";
 
 /// The relays listed on chain, shared by the endpoint and its registry client.

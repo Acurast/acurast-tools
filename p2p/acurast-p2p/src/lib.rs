@@ -1,4 +1,4 @@
-//! Processor side of the Acurast P2P layer, built on iroh.
+//! Processor side of the Acurast P2P layer.
 //!
 //! Shared by the Android and iOS processors through `acurast-p2p-ffi`. Everything that depends on
 //! the platform (key storage, chain access, extrinsic signing) is provided by the app.
@@ -42,7 +42,7 @@ pub enum Error {
     InvalidRelayUrl,
     #[error("invalid relay endpoint id")]
     InvalidRelayId,
-    #[error("the stored iroh seed is not 32 bytes")]
+    #[error("the stored endpoint seed is not 32 bytes")]
     InvalidSeed,
     #[error("unexpected data from the chain: {0}")]
     InvalidChainData(String),

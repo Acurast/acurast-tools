@@ -1,6 +1,6 @@
 [package]
 name = "acurast-p2p-relay"
-description = "Relay node of the Acurast P2P layer (iroh): the relay server with on-chain access control, the registry, assignment notices and network reports."
+description = "Relay node of the Acurast P2P layer: the relay server with on-chain access control, the registry, assignment notices and network reports."
 license = "MIT"
 authors = { workspace = true }
 version = { workspace = true }

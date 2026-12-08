@@ -1,4 +1,4 @@
-//! Shared protocol definitions of the Acurast P2P layer (iroh).
+//! Shared protocol definitions of the Acurast P2P layer.
 //!
 //! Used by the node (relay, registry), `pallet-acurast-p2p` and the processor library, so that
 //! all of them agree on service names (ALPNs), domain-separation tags, hashes, message types
@@ -20,7 +20,7 @@ pub mod frame;
 #[cfg(feature = "std")]
 pub mod messages;
 
-/// iroh endpoint id: an Ed25519 public key.
+/// Endpoint id: an Ed25519 public key.
 pub type EndpointId = [u8; 32];
 
 pub use consts::*;

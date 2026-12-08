@@ -1,6 +1,6 @@
 [package]
 name = "acurast-p2p-registry"
-description = "Registry of the Acurast P2P layer (iroh), served by relay nodes: where endpoints can be reached and which namespaces they joined."
+description = "Registry of the Acurast P2P layer, served by relay nodes: where endpoints can be reached and which namespaces they joined."
 license = "MIT"
 authors = { workspace = true }
 version = { workspace = true }
