@@ -1,21 +1,23 @@
 [package]
 name = "tunnel-client-ffi"
+description = "uniffi bindings of tunnel-client for Kotlin"
 authors = { workspace = true }
+repository = { workspace = true }
 version = { workspace = true }
 edition = { workspace = true }
 
 [lib]
 name = "tunnel_client_ffi"
-crate-type = ["cdylib", "rlib", "staticlib"]
+crate-type = ["cdylib", "staticlib", "lib"]
 
 [dependencies]
 tunnel-client = { workspace = true }
-tokio = { workspace = true }
+tokio = { workspace = true, features = ["full"] }
 anyhow = { workspace = true }
 log = { workspace = true }
 thiserror = { workspace = true }
 async-trait = { workspace = true }
-uniffi = { workspace = true }
+uniffi = { workspace = true, features = ["tokio"] }
 rustls = { workspace = true }
 
 [dev-dependencies]
@@ -24,10 +26,3 @@ rcgen = { workspace = true }
 [target.'cfg(target_os = "android")'.dependencies]
 jni = { version = "0.21", default-features = false }
 android_logger = { version = "0.14", default-features = false }
-
-[build-dependencies]
-uniffi = { version = "0.29", features = ["build"] }
-
-[[bin]]
-name = "uniffi-bindgen"
-path = "bin/uniffi-bindgen.rs"

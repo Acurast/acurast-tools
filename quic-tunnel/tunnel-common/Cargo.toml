@@ -1,11 +1,13 @@
 [package]
 name = "tunnel-common"
+description = "Shared parts of the tunnel client and server: TLS, ACME, HTTP/2 framing"
 authors = { workspace = true }
+repository = { workspace = true }
 version = { workspace = true }
 edition = { workspace = true }
 
 [dependencies]
-tokio = { workspace = true }
+tokio = { workspace = true, features = ["full"] }
 rustls = { workspace = true }
 tokio-rustls = { workspace = true }
 rcgen = { workspace = true }

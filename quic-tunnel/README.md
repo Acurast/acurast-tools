@@ -204,37 +204,30 @@ resets it.
 
 ### Native (server + client binaries)
 
+From the root of the repository (the Cargo workspace):
+
 ```bash
-cargo build --release
+cargo build --release -p tunnel-relay -p tunnel-cli
 # Binaries land at target/release/server and target/release/client
 ```
 
 ### Docker images
 
+The build context is the root of the repository:
+
 ```bash
-# Build both targets
+# Build both targets (from this folder)
 docker compose build
-# Or individually
-docker build --target server -t quic-tunnel-server .
-docker build --target client -t quic-tunnel-client .
+# Or individually (from the root of the repository)
+docker build -f quic-tunnel/Dockerfile --target server -t quic-tunnel-server .
+docker build -f quic-tunnel/Dockerfile --target client -t quic-tunnel-client .
 ```
 
-### Android library (`libtunnel_client_ffi.so` + Kotlin bindings)
+### Android library
 
-The provided helper script builds the FFI cdylib for the standard Android ABIs:
-
-```bash
-./build-android.sh                       # arm64-v8a + armeabi-v7a
-COPY_TO=/path/to/android-app ./build-android.sh
-```
-
-To build the full AAR via Gradle (regenerates Kotlin bindings via uniffi):
-
-```bash
-cd android
-./gradlew assembleRelease
-# AAR at android/app/build/outputs/aar/app-release.aar
-```
+The tunnel client is part of the single native library of the processors and of the Android
+package `com.github.Acurast:acurast-tools` (Kotlin bindings `uniffi.tunnel_client_ffi`, wrapper
+`com.acurast.tunnel.TunnelClient`); see the README at the root of the repository.
 
 ## Running
 

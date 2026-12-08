@@ -125,7 +125,7 @@ public class TunnelClient internal constructor(
         private const val CLOSE_JOIN_TIMEOUT_MS: Long = 5_000
 
         init {
-            System.loadLibrary("tunnel_client_ffi")
+            System.loadLibrary("acurast_processor_ffi")
         }
 
         /**

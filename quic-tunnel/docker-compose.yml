@@ -1,7 +1,8 @@
 services:
   server:
     build:
-      context: .
+      context: ..
+      dockerfile: quic-tunnel/Dockerfile
       target: server
     environment:
       # Optional — comma-separated allowlist of client domain suffixes.
@@ -31,7 +32,8 @@ services:
 
   client:
     build:
-      context: .
+      context: ..
+      dockerfile: quic-tunnel/Dockerfile
       target: client
     environment:
       # Required

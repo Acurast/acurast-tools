@@ -1,0 +1,8 @@
+# Paths relative to the build context, the root of the repository.
+**/target/
+.git/
+android/
+ios/
+**/*.log
+**/*.key
+**/acme_credentials.json

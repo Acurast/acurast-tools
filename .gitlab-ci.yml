@@ -3,7 +3,8 @@ include:
     file: "/.base-gitlab-ci.yml"
 
 variables:
-  # The P2P and sr25519 crates; rust-sdk and benchmark are not yet clean for fmt and clippy.
+  # The P2P and sr25519 crates; rust-sdk and benchmark are not yet clean for fmt and clippy, and
+  # quic-tunnel is not yet clean for clippy 1.94.
   LINTED: -p acurast-p2p -p acurast-p2p-cli -p acurast-p2p-ffi -p acurast-p2p-proto -p acurast-p2p-registry -p acurast-p2p-relay -p acurast-sr25519
 
 # Build and tests of the whole workspace (host), fmt and clippy of the linted crates.
@@ -17,3 +18,25 @@ test:
     - cargo clippy --all-targets $LINTED -- -D warnings
     # The rust-sdk RPC tests call a devnet node that no longer exists.
     - cargo test --workspace -- --skip acurast_rpc_tests
+
+# Image of the tunnel server (target `server` of quic-tunnel/Dockerfile), built from the whole
+# workspace. Every deploy target is amd64.
+tunnel-server-image:
+  stage: build
+  image: docker:27
+  tags:
+    - docker
+  variables:
+    SERVER_IMAGE: $CI_REGISTRY_IMAGE/tunnel-server
+  before_script:
+    - docker login -u "$CI_REGISTRY_USER" -p "$CI_REGISTRY_PASSWORD" "$CI_REGISTRY"
+  script:
+    - docker build --platform linux/amd64 -f quic-tunnel/Dockerfile --target server -t "$SERVER_IMAGE:$CI_COMMIT_SHA" .
+    - docker push "$SERVER_IMAGE:$CI_COMMIT_SHA"
+    - docker tag "$SERVER_IMAGE:$CI_COMMIT_SHA" "$SERVER_IMAGE:$CI_COMMIT_REF_SLUG"
+    - docker push "$SERVER_IMAGE:$CI_COMMIT_REF_SLUG"
+    - |
+      if [ -n "${CI_COMMIT_TAG:-}" ]; then
+        docker tag "$SERVER_IMAGE:$CI_COMMIT_SHA" "$SERVER_IMAGE:latest"
+        docker push "$SERVER_IMAGE:latest"
+      fi

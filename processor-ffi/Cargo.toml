@@ -1,6 +1,6 @@
 [package]
 name = "acurast-processor-ffi"
-description = "The single native library of the Acurast processors: the bindings of every library in this workspace"
+description = "The single native library of the Acurast processors: the bindings of the libraries in this workspace"
 authors = { workspace = true }
 repository = { workspace = true }
 version = { workspace = true }
@@ -15,6 +15,10 @@ acubench = { path = "../benchmark/rust" }
 acurast-p2p-ffi = { path = "../p2p/acurast-p2p-ffi" }
 acurast-sr25519 = { path = "../sr25519" }
 uniffi = { workspace = true }
+
+# Only the Android processor uses the tunnel client.
+[target.'cfg(target_os = "android")'.dependencies]
+tunnel-client-ffi = { path = "../quic-tunnel/tunnel-client-ffi" }
 
 # Android uses the Kotlin SDK, and the SDK's HTTP client needs OpenSSL there.
 [target.'cfg(not(target_os = "android"))'.dependencies]

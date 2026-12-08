@@ -1,6 +1,8 @@
 [package]
-name = "client"
+name = "tunnel-cli"
+description = "Tunnel client binary (`client`)"
 authors = { workspace = true }
+repository = { workspace = true }
 version = { workspace = true }
 edition = { workspace = true }
 
@@ -10,7 +12,7 @@ path = "src/main.rs"
 
 [dependencies]
 tunnel-client = { workspace = true }
-tokio = { workspace = true }
+tokio = { workspace = true, features = ["full"] }
 rcgen = { workspace = true }
 anyhow = { workspace = true }
 clap = { workspace = true }
