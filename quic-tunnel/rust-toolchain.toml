@@ -1,0 +1,10 @@
+[toolchain]
+channel = "1.93.0"
+components = [
+    "rustfmt",
+    "cargo",
+    "clippy",
+    "rust-std",
+    "rust-analyzer",
+    "rust-src",
+]
