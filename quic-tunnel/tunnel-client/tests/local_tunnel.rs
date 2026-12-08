@@ -380,6 +380,26 @@ fn start_relay_until(
     (pub_port, err, shutdown_tx)
 }
 
+/// Waits until the relay accepts TCP on its API port, the last socket it binds (after the QUIC
+/// endpoint).
+async fn wait_listening(api_port: u16, relay_err: &RelayErr) -> Result<()> {
+    let deadline = tokio::time::Instant::now() + READY_TIMEOUT;
+    while TcpStream::connect((Ipv4Addr::LOCALHOST, api_port))
+        .await
+        .is_err()
+    {
+        if let Some(e) = relay_err.lock().unwrap_or_else(|e| e.into_inner()).clone() {
+            anyhow::bail!("relay is not running: {e}");
+        }
+        anyhow::ensure!(
+            tokio::time::Instant::now() < deadline,
+            "relay not listening on {api_port} within {READY_TIMEOUT:?}"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    Ok(())
+}
+
 /// A TCP-only front: proxies its port to the relay's API port, binds nothing on
 /// UDP. [`TcpFront::close`] drops the proxied connections and frees the port,
 /// [`TcpFront::freeze`] stops the bytes without closing anything.
@@ -740,6 +760,7 @@ async fn setup_with(
 )> {
     init_logging();
     let (api_port, pub_port, relay_err) = start_relay();
+    wait_listening(api_port, &relay_err).await?;
     let echo = EchoTarget::start().await?;
     let client = build_client_with(
         format!("127.0.0.1:{api_port}"),
@@ -972,7 +993,8 @@ async fn partial_death_reports_gave_up_while_the_live_tunnel_keeps_serving() -> 
 async fn a_rejecting_relay_leaves_the_tunnel_serving() -> Result<()> {
     init_logging();
     let api_port = free_port();
-    let (_pub_port, _relay_err) = start_relay_denying(api_port);
+    let (_pub_port, relay_err) = start_relay_denying(api_port);
+    wait_listening(api_port, &relay_err).await?;
     let denying = format!("127.0.0.1:{api_port}");
     one_bad_relay_leaves_the_tunnel_serving(denying.clone()).await?;
     assert_logged(&denying, "rejected by relay");
@@ -1213,7 +1235,9 @@ async fn quic_gives_up_when_control_exchange_keeps_failing() -> Result<()> {
 async fn rejected_by_relay_retries_then_gives_up(force_h2: bool) -> Result<()> {
     init_logging();
     let api_port = free_port();
-    let (_pub_port, _relay_err) = start_relay_denying(api_port);
+    let (_pub_port, relay_err) = start_relay_denying(api_port);
+    // Every attempt must reach the relay: one refused before it listens is a different cause.
+    wait_listening(api_port, &relay_err).await?;
     let server_addr = format!("127.0.0.1:{api_port}");
     let events = Events::default();
     let sink = events.sink();
@@ -1482,6 +1506,7 @@ async fn a_graceful_relay_shutdown_is_seen_by_a_quic_agent_at_once() -> Result<(
     init_logging();
     let api_port = free_port();
     let (pub_port, relay_err, shutdown) = start_relay_until(api_port, H2KeepAlive::default(), None);
+    wait_listening(api_port, &relay_err).await?;
     let echo = EchoTarget::start().await?;
 
     let addr = format!("127.0.0.1:{api_port}");
