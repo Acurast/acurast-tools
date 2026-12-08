@@ -1,0 +1,25 @@
+[package]
+name = "tunnel-relay"
+description = "Tunnel server binary (`server`)"
+authors = { workspace = true }
+repository = { workspace = true }
+version = { workspace = true }
+edition = { workspace = true }
+
+[[bin]]
+name = "server"
+path = "src/main.rs"
+
+[dependencies]
+tunnel-server = { workspace = true }
+tokio = { workspace = true, features = ["full"] }
+anyhow = { workspace = true }
+clap = { workspace = true }
+log = { workspace = true }
+env_logger = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["full"] }
+rustls = { workspace = true }
+tokio-rustls = { workspace = true }
+futures = { workspace = true }

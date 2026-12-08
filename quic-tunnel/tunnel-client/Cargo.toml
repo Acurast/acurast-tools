@@ -1,0 +1,42 @@
+[package]
+name = "tunnel-client"
+description = "Tunnel client: exposes a local service under a public hostname through a tunnel server"
+authors = { workspace = true }
+repository = { workspace = true }
+version = { workspace = true }
+edition = { workspace = true }
+
+[lib]
+name = "tunnel_client"
+crate-type = ["lib"]
+
+[dependencies]
+tunnel-common = { workspace = true }
+tokio = { workspace = true, features = ["full"] }
+quinn = { workspace = true }
+rustls = { workspace = true }
+tokio-rustls = { workspace = true }
+rcgen = { workspace = true }
+yasna = { workspace = true }
+anyhow = { workspace = true }
+sha2 = { workspace = true }
+hex = { workspace = true }
+h2 = { workspace = true }
+http = { workspace = true }
+bytes = { workspace = true }
+futures = { workspace = true }
+log = { workspace = true }
+rustls-pemfile = { workspace = true }
+webpki-roots = "1.0.10"
+x509-parser = { workspace = true }
+instant-acme = { workspace = true }
+p256 = { workspace = true }
+serde = { workspace = true, features = ["std"] }
+serde_json = { workspace = true }
+hyper-rustls = { version = "0.27", default-features = false, features = ["webpki-tokio", "tls12", "logging", "ring", "http1", "http2"] }
+time = { version = "0.3", features = ["parsing", "macros"] }
+hyper-util = { version = "0.1", features = ["client-legacy", "tokio", "http1", "http2"] }
+
+[dev-dependencies]
+tunnel-server = { workspace = true }
+tokio = { workspace = true, features = ["full"] }

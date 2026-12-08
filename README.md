@@ -12,7 +12,8 @@ workspace so the apps can ship them as a single native library.
 | `rust-sdk` | Acurast SDK (light client) |
 | `benchmark` | Device benchmark |
 | `sr25519` | sr25519 keys of Substrate wallets' recovery phrases (polkadot-js, SubWallet, Talisman, AirGap Vault), on `schnorrkel` and `substrate-bip39` |
-| `processor-ffi` | The single native library for the apps: bindings of the P2P layer, sr25519, the SDK (not on Android) and the benchmark |
+| `quic-tunnel` | Tunnel that exposes a service under a public hostname: client (library, Kotlin bindings, CLI) and server |
+| `processor-ffi` | The single native library for the apps: bindings of the P2P layer, sr25519, the SDK (not on Android), the tunnel client (Android only) and the benchmark |
 
 The folders were imported from their original repositories with `git subtree`, keeping their history, except `p2p-relay`, which comes from the Acurast node.
 
@@ -26,12 +27,12 @@ cargo test -- --skip acurast_rpc_tests   # these call a devnet node that no long
 ## Packages for the apps
 
 The apps get one native library, `acurast_processor_ffi` (crate `processor-ffi`), with the bindings
-of the P2P layer, the sr25519 keys, the SDK (iOS only: Android uses the Kotlin SDK) and the
-benchmark.
+of the P2P layer, the sr25519 keys, the SDK (iOS only: Android uses the Kotlin SDK), the tunnel
+client (Android only) and the benchmark.
 
 | platform | build | the app depends on |
 |---|---|---|
-| Android | `make android` (JDK 17, NDK 29.0.14206865, `android/local.properties` with `sdk.dir`); JitPack builds release tags with `jitpack.yml` | `com.github.Acurast:acurast-tools:<tag>`: one AAR with the native library, the uniffi Kotlin bindings (`uniffi.acurast_p2p_ffi`, `uniffi.acurast_sr25519`), `com.acurast.p2p` and the benchmark (`com.acurast.bench`, JNI glue `libacubench.so` linked to the native library) |
+| Android | `make android` (JDK 17, NDK 29.0.14206865, `android/local.properties` with `sdk.dir`); JitPack builds release tags with `jitpack.yml` | `com.github.Acurast:acurast-tools:<tag>`: one AAR with the native library, the uniffi Kotlin bindings (`uniffi.acurast_p2p_ffi`, `uniffi.acurast_sr25519`, `uniffi.tunnel_client_ffi`), `com.acurast.p2p`, `com.acurast.tunnel` and the benchmark (`com.acurast.bench`, JNI glue `libacubench.so` linked to the native library) |
 | iOS | `make ios` (Xcode); the xcframework and the Swift bindings are committed | Swift package of this repo, products `AcurastP2P`, `AcurastSr25519`, `AcurastSDK`, `Acubench`. The C module of all of them is `AcurastProcessorFFI`, named after the xcframework because Xcode finds no other name |
 
 Release builds use link-time optimization: without it the iOS simulator library is above GitHub's

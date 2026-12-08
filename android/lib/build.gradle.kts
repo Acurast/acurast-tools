@@ -103,6 +103,8 @@ dependencies {
 
 val uniffiBindings = tasks.register<Exec>("uniffiBindings") {
     dependsOn("cargoBuild")
+    // Bindings of libraries no longer in the native library (another branch's) must not be compiled.
+    doFirst { delete(uniffiDir) }
     workingDir("../..")
     commandLine(
         "cargo", "run", "--release",
