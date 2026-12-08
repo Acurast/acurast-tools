@@ -1,4 +1,4 @@
-//! Relay nodes listed on chain, turned into the relay configuration of the iroh endpoint.
+//! Relay nodes listed on chain, turned into the relay configuration of the endpoint.
 
 use std::sync::Arc;
 

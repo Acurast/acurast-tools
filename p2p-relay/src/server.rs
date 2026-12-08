@@ -1,4 +1,4 @@
-//! The iroh relay server and its configuration.
+//! The relay server and its configuration.
 
 use std::{
 	net::{Ipv4Addr, Ipv6Addr, SocketAddr},
@@ -196,13 +196,13 @@ pub(crate) async fn run<C: ChainView>(
 	let mut server = match Server::spawn(config).await {
 		Ok(server) => server,
 		Err(e) => {
-			log::error!(target: LOG_TARGET, "Failed to start the iroh relay: {e:?}");
+			log::error!(target: LOG_TARGET, "Failed to start the P2P relay: {e:?}");
 			return;
 		},
 	};
 	log::info!(
 		target: LOG_TARGET,
-		"iroh relay running (http: {:?}, https: {:?}, quic: {:?})",
+		"P2P relay running (http: {:?}, https: {:?}, quic: {:?})",
 		server.http_addr(),
 		server.https_addr(),
 		server.quic_addr(),
@@ -218,9 +218,9 @@ pub(crate) async fn run<C: ChainView>(
 		}
 	};
 	match result {
-		Ok(Ok(())) => log::warn!(target: LOG_TARGET, "iroh relay stopped"),
-		Ok(Err(e)) => log::error!(target: LOG_TARGET, "iroh relay stopped with error: {e:?}"),
-		Err(e) => log::error!(target: LOG_TARGET, "iroh relay task failed: {e:?}"),
+		Ok(Ok(())) => log::warn!(target: LOG_TARGET, "P2P relay stopped"),
+		Ok(Err(e)) => log::error!(target: LOG_TARGET, "P2P relay stopped with error: {e:?}"),
+		Err(e) => log::error!(target: LOG_TARGET, "P2P relay task failed: {e:?}"),
 	}
 }
 

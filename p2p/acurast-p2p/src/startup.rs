@@ -8,7 +8,7 @@ use crate::{
 
 /// Starts the processor's endpoint:
 ///
-/// 1. loads the iroh key, or creates it on the first start or when another account registered it;
+/// 1. loads the endpoint key, or creates it on the first start or when another account registered it;
 /// 2. registers its `EndpointId` on chain if the chain does not have it yet;
 /// 3. reads the relay nodes listed on chain;
 /// 4. binds the endpoint with those relays and the given protocols (ALPNs).

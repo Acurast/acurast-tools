@@ -1,4 +1,4 @@
-//! Android context for the crates that call into the JVM: iroh reads the system's DNS servers
+//! Android context for the crates that call into the JVM: the endpoint reads the system's DNS servers
 //! through it and falls back to public resolvers without it.
 
 use std::sync::Once;

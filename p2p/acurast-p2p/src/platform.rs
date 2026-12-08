@@ -8,7 +8,7 @@
 #[error("{0}")]
 pub struct PlatformError(pub String);
 
-/// Secure storage of the iroh seed.
+/// Secure storage of the endpoint seed.
 pub trait KeyStore: Send + Sync {
     /// The stored seed, `None` before the first start.
     fn load_seed(&self) -> Result<Option<Vec<u8>>, PlatformError>;

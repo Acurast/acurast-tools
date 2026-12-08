@@ -1,4 +1,4 @@
-//! The registry served on a local iroh endpoint, reached by clients over real QUIC connections.
+//! The registry served on a local endpoint, reached by clients over real connections.
 
 use std::{
 	collections::HashMap,

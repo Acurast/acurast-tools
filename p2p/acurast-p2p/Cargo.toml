@@ -1,6 +1,6 @@
 [package]
 name = "acurast-p2p"
-description = "Processor side of the Acurast P2P layer, built on iroh"
+description = "Processor side of the Acurast P2P layer"
 authors = { workspace = true }
 repository = { workspace = true }
 version = { workspace = true }

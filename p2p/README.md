@@ -1,6 +1,6 @@
 # acurast-p2p
 
-Processor side of the Acurast P2P layer, currently built on [iroh](https://www.iroh.computer/).
+Processor side of the Acurast P2P layer.
 One Rust library shared by the Android and iOS processors. It replaces `acup2p` (libp2p, Android
 only).
 
@@ -9,11 +9,11 @@ callbacks, so the library underneath can change without renaming anything.
 
 | crate | what |
 |---|---|
-| `acurast-p2p` | The logic: iroh endpoint with the Acurast relays, endpoint registration on chain, address publishing and lookup through the relay nodes' registry, role cache. Plain Rust, tested on the host. |
+| `acurast-p2p` | The logic: P2P endpoint with the Acurast relays, endpoint registration on chain, address publishing and lookup through the relay nodes' registry, role cache. Plain Rust, tested on the host. |
 | `acurast-p2p-cli` | `acurast-p2p` command for managers: register a P2P key, list processors, send them commands. |
 | `acurast-p2p-ffi` | [uniffi](https://mozilla.github.io/uniffi-rs/) bindings for Kotlin (Android AAR) and Swift (iOS xcframework). |
 
-Platform-specific work (storing the iroh key, chain RPC, signing extrinsics with the processor
+Platform-specific work (storing the P2P key, chain RPC, signing extrinsics with the processor
 key) stays in the apps and is passed to the library as callbacks.
 
 ## Build, test and packages
@@ -22,7 +22,7 @@ From the repo root: `cargo build`, `cargo test`. The apps get this library insid
 library of the workspace (`processor-ffi`); see the README at the repo root for the packages.
 
 `libc` is pinned to 0.2.186 in `Cargo.lock`: later versions no longer define `in6_ifreq` on iOS,
-which `netdev` (via iroh) needs.
+which a dependency (`netdev`) needs.
 
 ## Manage processors from the command line
 
