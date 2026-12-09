@@ -60,6 +60,14 @@ impl Chain for RolesChain {
             .encode())
     }
 
+    async fn finalized_state_call(
+        &self,
+        method: String,
+        args: Vec<u8>,
+    ) -> Result<Vec<u8>, PlatformError> {
+        self.state_call(method, args).await
+    }
+
     async fn register_endpoint(&self, _: Vec<u8>, _: Vec<u8>) -> Result<(), PlatformError> {
         unreachable!()
     }

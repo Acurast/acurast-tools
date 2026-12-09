@@ -38,6 +38,9 @@ internal class FfiChainClient(
     override suspend fun stateCall(method: String, args: ByteArray): ByteArray =
         platformCall { chain.stateCall(method, args) }
 
+    override suspend fun finalizedStateCall(method: String, args: ByteArray): ByteArray =
+        platformCall { chain.finalizedStateCall(method, args) }
+
     override suspend fun registerEndpoint(id: ByteArray, proof: ByteArray) =
         platformCall { chain.registerEndpoint(id, proof) }
 }

@@ -10,10 +10,10 @@ use crate::{
     platform::{Chain, KeyStore},
 };
 
-/// How often the chain is checked while waiting for a submitted registration.
-const REGISTRATION_POLL_INTERVAL: Duration = Duration::from_secs(3);
-/// How long a submitted registration may take to show up on chain.
-const REGISTRATION_TIMEOUT: Duration = Duration::from_secs(120);
+/// How often the chain is checked while waiting for a registration to be finalized.
+const REGISTRATION_POLL_INTERVAL: Duration = Duration::from_secs(6);
+/// How long a registration may take to be finalized.
+const REGISTRATION_TIMEOUT: Duration = Duration::from_secs(300);
 
 /// Loads the endpoint key, or creates and stores a new one on the first start.
 pub(crate) fn load_or_create_key(store: &dyn KeyStore) -> Result<SecretKey, Error> {
@@ -52,7 +52,9 @@ pub enum Registration {
     Registered,
 }
 
-/// Registers the key's `EndpointId` for this processor unless the chain already has it.
+/// Registers the key's `EndpointId` for this processor unless the chain already has it, and
+/// returns once the registration is finalized. A registration only in the best block (e.g. sent
+/// by an earlier start) is not sent again: it is waited for.
 ///
 /// The proof is the key's signature over the genesis hash and the account, so it is valid only
 /// for this account on this chain.
@@ -61,27 +63,38 @@ pub(crate) async fn ensure_registered(
     key: &SecretKey,
 ) -> Result<Registration, Error> {
     let id = *key.public().as_bytes();
-    if crate::chain::own_endpoints(chain).await?.contains(&id) {
+    if crate::chain::finalized_own_endpoints(chain)
+        .await?
+        .contains(&id)
+    {
         return Ok(Registration::AlreadyRegistered);
     }
-    let genesis: [u8; 32] = chain
-        .genesis_hash()
-        .await?
-        .try_into()
-        .map_err(|_| Error::InvalidChainData("genesis hash: expected 32 bytes".into()))?;
-    let proof = key.sign(&register_proof_message(&genesis, &chain.account()));
-    chain
-        .register_endpoint(id.to_vec(), proof.to_bytes().to_vec())
-        .await?;
-    wait_until_registered(chain, &id).await?;
-    Ok(Registration::Registered)
+    let registration = if crate::chain::own_endpoints(chain).await?.contains(&id) {
+        Registration::AlreadyRegistered
+    } else {
+        let genesis: [u8; 32] = chain
+            .genesis_hash()
+            .await?
+            .try_into()
+            .map_err(|_| Error::InvalidChainData("genesis hash: expected 32 bytes".into()))?;
+        let proof = key.sign(&register_proof_message(&genesis, &chain.account()));
+        chain
+            .register_endpoint(id.to_vec(), proof.to_bytes().to_vec())
+            .await?;
+        Registration::Registered
+    };
+    wait_until_finalized(chain, &id).await?;
+    Ok(registration)
 }
 
-/// Waits until the chain lists `id` for this processor, so relays admit it right after start.
-async fn wait_until_registered(chain: &dyn Chain, id: &[u8; 32]) -> Result<(), Error> {
+/// Waits until the last finalized block lists `id` for this processor.
+async fn wait_until_finalized(chain: &dyn Chain, id: &[u8; 32]) -> Result<(), Error> {
     let deadline = tokio::time::Instant::now() + REGISTRATION_TIMEOUT;
     loop {
-        if crate::chain::own_endpoints(chain).await?.contains(id) {
+        if crate::chain::finalized_own_endpoints(chain)
+            .await?
+            .contains(id)
+        {
             return Ok(());
         }
         if tokio::time::Instant::now() >= deadline {

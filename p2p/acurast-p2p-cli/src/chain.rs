@@ -93,6 +93,14 @@ impl Rpc {
         self.call_bytes("state_call", json!([method, args])).await
     }
 
+    /// Calls the runtime API `method` at the last finalized block with SCALE-encoded `args`.
+    pub async fn finalized_state_call(&self, method: &str, args: &[u8]) -> Result<Vec<u8>, String> {
+        let head = self.call("chain_getFinalizedHead", json!([])).await?;
+        let args = format!("0x{}", hex::encode(args));
+        self.call_bytes("state_call", json!([method, args, head]))
+            .await
+    }
+
     async fn runtime_api<R: Decode>(&self, method: &str, args: &[u8]) -> Result<R, String> {
         let output = self.state_call(method, args).await?;
         R::decode(&mut &output[..]).map_err(|e| format!("{method}: {e}"))
@@ -184,6 +192,17 @@ impl Chain for ManagerChain {
     async fn state_call(&self, method: String, args: Vec<u8>) -> Result<Vec<u8>, PlatformError> {
         self.rpc
             .state_call(&method, &args)
+            .await
+            .map_err(PlatformError)
+    }
+
+    async fn finalized_state_call(
+        &self,
+        method: String,
+        args: Vec<u8>,
+    ) -> Result<Vec<u8>, PlatformError> {
+        self.rpc
+            .finalized_state_call(&method, &args)
             .await
             .map_err(PlatformError)
     }

@@ -80,6 +80,14 @@ impl ChainClient for MockChain {
         })
     }
 
+    async fn finalized_state_call(
+        &self,
+        method: String,
+        args: Vec<u8>,
+    ) -> Result<Vec<u8>, P2pError> {
+        self.state_call(method, args).await
+    }
+
     async fn register_endpoint(&self, id: Vec<u8>, _proof: Vec<u8>) -> Result<(), P2pError> {
         if self.reject_registration {
             return Err(P2pError::Platform {

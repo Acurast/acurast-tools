@@ -46,7 +46,7 @@ pub enum Error {
     InvalidSeed,
     #[error("unexpected data from the chain: {0}")]
     InvalidChainData(String),
-    #[error("the endpoint registration did not show up on chain in time")]
+    #[error("the endpoint registration was not finalized in time")]
     RegistrationTimeout,
     #[error("platform: {0}")]
     Platform(#[from] platform::PlatformError),

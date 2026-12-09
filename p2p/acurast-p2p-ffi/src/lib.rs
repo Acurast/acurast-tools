@@ -77,6 +77,12 @@ pub trait ChainClient: Send + Sync {
     async fn genesis_hash(&self) -> Result<Vec<u8>, P2pError>;
     /// `state_call` of the runtime API `method` with SCALE-encoded `args`, at the best block.
     async fn state_call(&self, method: String, args: Vec<u8>) -> Result<Vec<u8>, P2pError>;
+    /// Like `state_call`, at the last finalized block.
+    async fn finalized_state_call(
+        &self,
+        method: String,
+        args: Vec<u8>,
+    ) -> Result<Vec<u8>, P2pError>;
     /// Submits `AcurastP2p::register_endpoint(id, proof)` signed with the processor key and
     /// returns once it is submitted.
     async fn register_endpoint(&self, id: Vec<u8>, proof: Vec<u8>) -> Result<(), P2pError>;
@@ -244,6 +250,14 @@ impl platform::Chain for ChainBridge {
         args: Vec<u8>,
     ) -> Result<Vec<u8>, platform::PlatformError> {
         Ok(self.0.state_call(method, args).await?)
+    }
+
+    async fn finalized_state_call(
+        &self,
+        method: String,
+        args: Vec<u8>,
+    ) -> Result<Vec<u8>, platform::PlatformError> {
+        Ok(self.0.finalized_state_call(method, args).await?)
     }
 
     async fn register_endpoint(

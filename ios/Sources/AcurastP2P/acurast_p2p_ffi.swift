@@ -750,6 +750,11 @@ public protocol ChainClient: AnyObject, Sendable {
     func stateCall(method: String, args: Data) async throws  -> Data
     
     /**
+     * Like `state_call`, at the last finalized block.
+     */
+    func finalizedStateCall(method: String, args: Data) async throws  -> Data
+    
+    /**
      * Submits `AcurastP2p::register_endpoint(id, proof)` signed with the processor key and
      * returns once it is submitted.
      */
@@ -849,6 +854,26 @@ open func stateCall(method: String, args: Data)async throws  -> Data  {
         try  await uniffiRustCallAsync(
             rustFutureFunc: {
                 uniffi_acurast_p2p_ffi_fn_method_chainclient_state_call(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(method),FfiConverterData.lower(args)
+                )
+            },
+            pollFunc: ffi_acurast_p2p_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_acurast_p2p_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_acurast_p2p_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterData.lift,
+            errorHandler: FfiConverterTypeP2pError_lift
+        )
+}
+    
+    /**
+     * Like `state_call`, at the last finalized block.
+     */
+open func finalizedStateCall(method: String, args: Data)async throws  -> Data  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_acurast_p2p_ffi_fn_method_chainclient_finalized_state_call(
                     self.uniffiClonePointer(),
                     FfiConverterString.lower(method),FfiConverterData.lower(args)
                 )
@@ -1003,6 +1028,51 @@ fileprivate struct UniffiCallbackInterfaceChainClient {
             )
             uniffiOutReturn.pointee = uniffiForeignFuture
         },
+        finalizedStateCall: { (
+            uniffiHandle: UInt64,
+            method: RustBuffer,
+            args: RustBuffer,
+            uniffiFutureCallback: @escaping UniffiForeignFutureCompleteRustBuffer,
+            uniffiCallbackData: UInt64,
+            uniffiOutReturn: UnsafeMutablePointer<UniffiForeignFuture>
+        ) in
+            let makeCall = {
+                () async throws -> Data in
+                guard let uniffiObj = try? FfiConverterTypeChainClient.handleMap.get(handle: uniffiHandle) else {
+                    throw UniffiInternalError.unexpectedStaleHandle
+                }
+                return try await uniffiObj.finalizedStateCall(
+                     method: try FfiConverterString.lift(method),
+                     args: try FfiConverterData.lift(args)
+                )
+            }
+
+            let uniffiHandleSuccess = { (returnValue: Data) in
+                uniffiFutureCallback(
+                    uniffiCallbackData,
+                    UniffiForeignFutureStructRustBuffer(
+                        returnValue: FfiConverterData.lower(returnValue),
+                        callStatus: RustCallStatus()
+                    )
+                )
+            }
+            let uniffiHandleError = { (statusCode, errorBuf) in
+                uniffiFutureCallback(
+                    uniffiCallbackData,
+                    UniffiForeignFutureStructRustBuffer(
+                        returnValue: RustBuffer.empty(),
+                        callStatus: RustCallStatus(code: statusCode, errorBuf: errorBuf)
+                    )
+                )
+            }
+            let uniffiForeignFuture = uniffiTraitInterfaceCallAsyncWithError(
+                makeCall: makeCall,
+                handleSuccess: uniffiHandleSuccess,
+                handleError: uniffiHandleError,
+                lowerError: FfiConverterTypeP2pError_lower
+            )
+            uniffiOutReturn.pointee = uniffiForeignFuture
+        },
         registerEndpoint: { (
             uniffiHandle: UInt64,
             id: RustBuffer,
@@ -1119,7 +1189,7 @@ public func FfiConverterTypeChainClient_lower(_ value: ChainClient) -> UnsafeMut
 
 
 /**
- * Secure storage of the iroh seed (Android Keystore, iOS Keychain).
+ * Secure storage of the endpoint seed (Android Keystore, iOS Keychain).
  */
 public protocol KeyStore: AnyObject, Sendable {
     
@@ -1135,7 +1205,7 @@ public protocol KeyStore: AnyObject, Sendable {
     
 }
 /**
- * Secure storage of the iroh seed (Android Keystore, iOS Keychain).
+ * Secure storage of the endpoint seed (Android Keystore, iOS Keychain).
  */
 open class KeyStoreImpl: KeyStore, @unchecked Sendable {
     fileprivate let pointer: UnsafeMutableRawPointer!
@@ -1820,7 +1890,7 @@ open class P2pNode: P2pNodeProtocol, @unchecked Sendable {
 
     
     /**
-     * Loads or creates the iroh key, registers it on chain if needed, reads the relays listed on
+     * Loads or creates the endpoint key, registers it on chain if needed, reads the relays listed on
      * chain and binds the endpoint.
      */
 public static func start(keyStore: KeyStore, chain: ChainClient)async throws  -> P2pNode  {
@@ -3175,7 +3245,10 @@ private let initializationResult: InitializationResult = {
     if (uniffi_acurast_p2p_ffi_checksum_method_chainclient_state_call() != 2122) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_acurast_p2p_ffi_checksum_method_chainclient_register_endpoint() != 55513) {
+    if (uniffi_acurast_p2p_ffi_checksum_method_chainclient_finalized_state_call() != 61332) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_acurast_p2p_ffi_checksum_method_chainclient_register_endpoint() != 21397) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_acurast_p2p_ffi_checksum_method_keystore_load_seed() != 18922) {
@@ -3229,7 +3302,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_acurast_p2p_ffi_checksum_method_p2pnode_start_telemetry() != 24845) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_acurast_p2p_ffi_checksum_constructor_p2pnode_start() != 23236) {
+    if (uniffi_acurast_p2p_ffi_checksum_constructor_p2pnode_start() != 15717) {
         return InitializationResult.apiChecksumMismatch
     }
 

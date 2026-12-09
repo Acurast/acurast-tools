@@ -279,7 +279,13 @@ typedef void (*UniffiCallbackInterfaceChainClientMethod2)(uint64_t, RustBuffer, 
 #endif
 #ifndef UNIFFI_FFIDEF_CALLBACK_INTERFACE_CHAIN_CLIENT_METHOD3
 #define UNIFFI_FFIDEF_CALLBACK_INTERFACE_CHAIN_CLIENT_METHOD3
-typedef void (*UniffiCallbackInterfaceChainClientMethod3)(uint64_t, RustBuffer, RustBuffer, UniffiForeignFutureCompleteVoid _Nonnull, uint64_t, UniffiForeignFuture* _Nonnull
+typedef void (*UniffiCallbackInterfaceChainClientMethod3)(uint64_t, RustBuffer, RustBuffer, UniffiForeignFutureCompleteRustBuffer _Nonnull, uint64_t, UniffiForeignFuture* _Nonnull
+    );
+
+#endif
+#ifndef UNIFFI_FFIDEF_CALLBACK_INTERFACE_CHAIN_CLIENT_METHOD4
+#define UNIFFI_FFIDEF_CALLBACK_INTERFACE_CHAIN_CLIENT_METHOD4
+typedef void (*UniffiCallbackInterfaceChainClientMethod4)(uint64_t, RustBuffer, RustBuffer, UniffiForeignFutureCompleteVoid _Nonnull, uint64_t, UniffiForeignFuture* _Nonnull
     );
 
 #endif
@@ -329,7 +335,8 @@ typedef struct UniffiVTableCallbackInterfaceChainClient {
     UniffiCallbackInterfaceChainClientMethod0 _Nonnull account;
     UniffiCallbackInterfaceChainClientMethod1 _Nonnull genesisHash;
     UniffiCallbackInterfaceChainClientMethod2 _Nonnull stateCall;
-    UniffiCallbackInterfaceChainClientMethod3 _Nonnull registerEndpoint;
+    UniffiCallbackInterfaceChainClientMethod3 _Nonnull finalizedStateCall;
+    UniffiCallbackInterfaceChainClientMethod4 _Nonnull registerEndpoint;
     UniffiCallbackInterfaceFree _Nonnull uniffiFree;
 } UniffiVTableCallbackInterfaceChainClient;
 
@@ -401,6 +408,11 @@ uint64_t uniffi_acurast_p2p_ffi_fn_method_chainclient_genesis_hash(void*_Nonnull
 #ifndef UNIFFI_FFIDEF_UNIFFI_ACURAST_P2P_FFI_FN_METHOD_CHAINCLIENT_STATE_CALL
 #define UNIFFI_FFIDEF_UNIFFI_ACURAST_P2P_FFI_FN_METHOD_CHAINCLIENT_STATE_CALL
 uint64_t uniffi_acurast_p2p_ffi_fn_method_chainclient_state_call(void*_Nonnull ptr, RustBuffer method, RustBuffer args
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_ACURAST_P2P_FFI_FN_METHOD_CHAINCLIENT_FINALIZED_STATE_CALL
+#define UNIFFI_FFIDEF_UNIFFI_ACURAST_P2P_FFI_FN_METHOD_CHAINCLIENT_FINALIZED_STATE_CALL
+uint64_t uniffi_acurast_p2p_ffi_fn_method_chainclient_finalized_state_call(void*_Nonnull ptr, RustBuffer method, RustBuffer args
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_ACURAST_P2P_FFI_FN_METHOD_CHAINCLIENT_REGISTER_ENDPOINT
@@ -862,6 +874,12 @@ uint16_t uniffi_acurast_p2p_ffi_checksum_method_chainclient_genesis_hash(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_ACURAST_P2P_FFI_CHECKSUM_METHOD_CHAINCLIENT_STATE_CALL
 #define UNIFFI_FFIDEF_UNIFFI_ACURAST_P2P_FFI_CHECKSUM_METHOD_CHAINCLIENT_STATE_CALL
 uint16_t uniffi_acurast_p2p_ffi_checksum_method_chainclient_state_call(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_ACURAST_P2P_FFI_CHECKSUM_METHOD_CHAINCLIENT_FINALIZED_STATE_CALL
+#define UNIFFI_FFIDEF_UNIFFI_ACURAST_P2P_FFI_CHECKSUM_METHOD_CHAINCLIENT_FINALIZED_STATE_CALL
+uint16_t uniffi_acurast_p2p_ffi_checksum_method_chainclient_finalized_state_call(void
     
 );
 #endif
