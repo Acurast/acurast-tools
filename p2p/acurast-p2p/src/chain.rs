@@ -46,13 +46,32 @@ pub async fn runtime_support(chain: &dyn Chain) -> Result<RuntimeSupport, Error>
 }
 
 async fn call<R: Decode>(chain: &dyn Chain, method: &str, args: Vec<u8>) -> Result<R, Error> {
-    let output = chain.state_call(method.into(), args).await?;
-    R::decode(&mut &output[..]).map_err(|e| Error::InvalidChainData(format!("{method}: {e}")))
+    decode(method, &chain.state_call(method.into(), args).await?)
 }
 
-/// Endpoints registered by this processor's account.
+async fn finalized_call<R: Decode>(
+    chain: &dyn Chain,
+    method: &str,
+    args: Vec<u8>,
+) -> Result<R, Error> {
+    decode(
+        method,
+        &chain.finalized_state_call(method.into(), args).await?,
+    )
+}
+
+fn decode<R: Decode>(method: &str, mut output: &[u8]) -> Result<R, Error> {
+    R::decode(&mut output).map_err(|e| Error::InvalidChainData(format!("{method}: {e}")))
+}
+
+/// Endpoints registered by this processor's account, at the best block.
 pub(crate) async fn own_endpoints(chain: &dyn Chain) -> Result<Vec<[u8; 32]>, Error> {
     call(chain, "P2pApi_endpoints", chain.account()).await
+}
+
+/// Endpoints registered by this processor's account, at the last finalized block.
+pub(crate) async fn finalized_own_endpoints(chain: &dyn Chain) -> Result<Vec<[u8; 32]>, Error> {
+    finalized_call(chain, "P2pApi_endpoints", chain.account()).await
 }
 
 /// Account that registered the endpoint `id`, SCALE-encoded.
@@ -118,6 +137,14 @@ mod tests {
                 _ => unreachable!(),
             };
             Ok(hex::decode(answer).unwrap())
+        }
+
+        async fn finalized_state_call(
+            &self,
+            method: String,
+            args: Vec<u8>,
+        ) -> Result<Vec<u8>, PlatformError> {
+            self.state_call(method, args).await
         }
 
         async fn register_endpoint(&self, _: Vec<u8>, _: Vec<u8>) -> Result<(), PlatformError> {

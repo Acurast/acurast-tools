@@ -98,6 +98,7 @@ class FfiTest {
         override suspend fun account(): ByteArray = ByteArray(32)
         override suspend fun genesisHash(): ByteArray = ByteArray(32)
         override suspend fun stateCall(method: String, args: ByteArray): ByteArray = stateCall()
+        override suspend fun finalizedStateCall(method: String, args: ByteArray): ByteArray = stateCall()
         override suspend fun registerEndpoint(id: ByteArray, proof: ByteArray) = Unit
     }
 

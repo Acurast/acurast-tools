@@ -36,7 +36,11 @@ impl KeyStore for MemoryKeyStore {
 /// Answers `P2pApi` calls from memory and checks registrations like the pallet does.
 #[derive(Default)]
 struct MockChain {
+    /// Endpoints of this account in the last finalized block.
     endpoints: Mutex<Vec<[u8; 32]>>,
+    /// Endpoints of this account in the best block while it differs from the finalized one, and
+    /// the finalized reads left until it is finalized.
+    unfinalized: Mutex<Option<(Vec<[u8; 32]>, usize)>>,
     /// Endpoints registered by other accounts.
     foreign: Mutex<Vec<[u8; 32]>>,
     relay_urls: Mutex<Vec<&'static str>>,
@@ -45,6 +49,8 @@ struct MockChain {
     /// Endpoint reads before a registration shows up, like blocks until inclusion.
     inclusion_delay: usize,
     pending: Mutex<Option<([u8; 32], usize)>>,
+    /// Finalized reads before an included registration is finalized.
+    finality_delay: usize,
 }
 
 impl MockChain {
@@ -58,8 +64,28 @@ impl MockChain {
             return;
         }
         // A processor holds exactly one endpoint.
-        *self.endpoints.lock().unwrap() = vec![*id];
+        *self.unfinalized.lock().unwrap() = Some((vec![*id], self.finality_delay));
         *pending = None;
+    }
+
+    fn best_endpoints(&self) -> Vec<[u8; 32]> {
+        match &*self.unfinalized.lock().unwrap() {
+            Some((endpoints, _)) => endpoints.clone(),
+            None => self.endpoints.lock().unwrap().clone(),
+        }
+    }
+
+    fn finalize(&self) {
+        let mut unfinalized = self.unfinalized.lock().unwrap();
+        let Some((endpoints, reads_left)) = unfinalized.as_mut() else {
+            return;
+        };
+        if *reads_left > 0 {
+            *reads_left -= 1;
+            return;
+        }
+        *self.endpoints.lock().unwrap() = endpoints.clone();
+        *unfinalized = None;
     }
 }
 
@@ -78,11 +104,11 @@ impl Chain for MockChain {
             "P2pApi_endpoints" => {
                 assert_eq!(args, ACCOUNT.encode());
                 self.include_pending();
-                Ok(self.endpoints.lock().unwrap().encode())
+                Ok(self.best_endpoints().encode())
             }
             "P2pApi_endpoint_owner" => {
                 let id: [u8; 32] = args.try_into().unwrap();
-                let owner = if self.endpoints.lock().unwrap().contains(&id) {
+                let owner = if self.best_endpoints().contains(&id) {
                     Some(ACCOUNT)
                 } else if self.foreign.lock().unwrap().contains(&id) {
                     Some(OTHER_ACCOUNT)
@@ -109,6 +135,18 @@ impl Chain for MockChain {
             }
             other => Err(PlatformError(format!("unknown runtime API {other}"))),
         }
+    }
+
+    async fn finalized_state_call(
+        &self,
+        method: String,
+        args: Vec<u8>,
+    ) -> Result<Vec<u8>, PlatformError> {
+        assert_eq!(method, "P2pApi_endpoints");
+        assert_eq!(args, ACCOUNT.encode());
+        self.include_pending();
+        self.finalize();
+        Ok(self.endpoints.lock().unwrap().encode())
     }
 
     async fn register_endpoint(&self, id: Vec<u8>, proof: Vec<u8>) -> Result<(), PlatformError> {
@@ -233,6 +271,59 @@ async fn start_waits_until_the_registration_is_on_chain() {
         vec![*endpoint.id().as_bytes()]
     );
     endpoint.close().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn start_waits_until_the_registration_is_finalized() {
+    let store = MemoryKeyStore::default();
+    let chain = MockChain {
+        finality_delay: 5,
+        ..Default::default()
+    };
+
+    let (endpoint, registration) = acurast_p2p::start(&store, &chain, vec![]).await.unwrap();
+
+    assert_eq!(registration, Registration::Registered);
+    assert!(chain.unfinalized.lock().unwrap().is_none(), "finalized");
+    assert_eq!(
+        *chain.endpoints.lock().unwrap(),
+        vec![*endpoint.id().as_bytes()]
+    );
+    endpoint.close().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn registration_only_in_the_best_block_is_waited_for_not_sent_again() {
+    // E.g. an earlier start registered the key and stopped before it was finalized.
+    let key = SecretKey::from_bytes(&[4; 32]);
+    let store = MemoryKeyStore(Mutex::new(Some(key.to_bytes().to_vec())));
+    let chain = MockChain::default();
+    *chain.unfinalized.lock().unwrap() = Some((vec![*key.public().as_bytes()], 3));
+
+    let (endpoint, registration) = acurast_p2p::start(&store, &chain, vec![]).await.unwrap();
+
+    assert_eq!(registration, Registration::AlreadyRegistered);
+    assert_eq!(endpoint.id(), key.public());
+    assert_eq!(*chain.registrations.lock().unwrap(), 0);
+    assert_eq!(
+        *chain.endpoints.lock().unwrap(),
+        vec![*key.public().as_bytes()]
+    );
+    endpoint.close().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn registration_that_is_never_finalized_times_out() {
+    let store = MemoryKeyStore::default();
+    let chain = MockChain {
+        finality_delay: usize::MAX,
+        ..Default::default()
+    };
+
+    let result = acurast_p2p::start(&store, &chain, vec![]).await;
+
+    assert!(matches!(result, Err(Error::RegistrationTimeout)));
+    assert_eq!(*chain.registrations.lock().unwrap(), 1, "sent once");
 }
 
 #[tokio::test(start_paused = true)]

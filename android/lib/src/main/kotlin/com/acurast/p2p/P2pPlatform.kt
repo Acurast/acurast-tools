@@ -31,6 +31,11 @@ interface P2pChain {
     suspend fun stateCall(method: String, args: ByteArray): ByteArray
 
     /**
+     * Like [stateCall], at the last finalized block.
+     */
+    suspend fun finalizedStateCall(method: String, args: ByteArray): ByteArray
+
+    /**
      * Submits `AcurastP2p::register_endpoint(id, proof)` signed with the processor key and returns
      * once it is submitted.
      */
