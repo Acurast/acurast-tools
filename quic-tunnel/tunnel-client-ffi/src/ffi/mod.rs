@@ -184,6 +184,11 @@ pub struct TunnelConfig {
     pub server_addrs: Vec<String>,
     pub local_addr: String,
     pub domain_suffix: String,
+    /// Label claimed on chain in the zone `domain_suffix`: the primary
+    /// connection announces `<label>.<domain_suffix>` in place of
+    /// `<client_id>.<domain_suffix>`.
+    #[uniffi(default = None)]
+    pub label: Option<String>,
     pub primary: PrimaryConnection,
     pub secondary: Option<SecondaryConnection>,
     pub force_h2: bool,
@@ -525,6 +530,7 @@ impl TunnelClient {
             local_addr: config.local_addr,
             secondary_local_addr: config.secondary.as_ref().and_then(|s| s.local_addr.clone()),
             domain_suffix: config.domain_suffix,
+            label: config.label,
             force_h2: config.force_h2,
             pool_size: config.pool_size as usize,
             acme_email: config.acme_email,
@@ -814,6 +820,7 @@ mod tests {
             server_addrs: vec![server_addr],
             local_addr: "127.0.0.1:1".to_string(),
             domain_suffix: "localhost".to_string(),
+            label: None,
             primary: PrimaryConnection {
                 key: PrimaryKey {
                     algorithm: KeyAlgorithm::EcdsaP256,

@@ -4,7 +4,6 @@ use anyhow::Result;
 use log::{debug, error, info, warn};
 use rustls::pki_types::CertificateDer;
 use rustls::sign::{CertifiedKey, SingleCertAndKey};
-use sha2::{Digest, Sha256};
 use std::{
     sync::{
         Arc, Mutex,
@@ -465,6 +464,12 @@ pub struct TunnelConfig {
     /// `None` → falls back to `local_addr` (same target as primary).
     pub secondary_local_addr: Option<String>,
     pub domain_suffix: String,
+    /// Label claimed on chain in the zone `domain_suffix`. The primary
+    /// connection then announces, and gets its ACME cert for,
+    /// `<label>.<domain_suffix>` in place of `<client_id>.<domain_suffix>`. The
+    /// relay accepts it only if its auth handler does. The secondary
+    /// connection keeps `<client_id>.<domain_suffix>`.
+    pub label: Option<String>,
     pub force_h2: bool,
     pub pool_size: usize,
     pub acme_email: Option<String>,
@@ -549,9 +554,11 @@ impl TunnelClient {
             Some(sec) => Arc::clone(&sec.keypair),
             None => Arc::clone(&config.primary_identity.keypair),
         };
+        let label = config.label.as_deref().map(named_label).transpose()?;
         let primary = build_connection(
             primary_agent_keypair,
             Arc::clone(&config.primary_identity.keypair),
+            label,
             &config.domain_suffix,
             config.primary_identity.cert_extension.as_deref(),
             config.acme_staging,
@@ -561,6 +568,7 @@ impl TunnelClient {
             Some(sec) => Some(build_connection(
                 Arc::clone(&sec.keypair),
                 Arc::clone(&sec.keypair),
+                None,
                 &config.domain_suffix,
                 sec.cert_extension.as_deref(),
                 config.acme_staging,
@@ -1474,8 +1482,19 @@ impl H2Pooled {
                 accepted = h2.accept() => accepted,
                 cause = &mut ping => break cause,
             };
-            let Some(Ok((req, mut resp))) = accepted else {
+            let Some(Ok((req, resp))) = accepted else {
                 break "connection dropped".to_string();
+            };
+            // A relay that terminates the agent says why first, as a QUIC close does.
+            let (req, mut resp) = match check_reject(req, resp).await {
+                Ok(v) => v,
+                Err(e) => {
+                    warn!("{prefix}: {e}");
+                    if let Some(rejected) = e.downcast_ref::<RelayRejected>() {
+                        shared.rejected.send_replace(Some(rejected.0.clone()));
+                    }
+                    break e.to_string();
+                }
             };
             reap(&mut pipes);
             debug!(
@@ -1645,10 +1664,32 @@ fn parse_cert_chain_pem(pem: &str) -> Result<Vec<CertificateDer<'static>>> {
         .collect::<Result<_, _>>()?)
 }
 
-/// Builds a `Connection` with split agent/identity roles.
+/// Lowercases a picked label, requiring one DNS label, and refuses one the relay
+/// would read as a client id, which must be the signing key's own.
+fn named_label(label: &str) -> Result<String> {
+    let label = label.to_ascii_lowercase();
+    anyhow::ensure!(
+        (1..=63).contains(&label.len())
+            && label
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+            && !label.starts_with('-')
+            && !label.ends_with('-'),
+        "label {label:?} must be a single DNS label: 1-63 letters, digits or inner hyphens"
+    );
+    anyhow::ensure!(
+        !tunnel_common::is_client_id_label(&label),
+        "label {label:?} has the form of a client id (16 hex chars)"
+    );
+    Ok(label)
+}
+
+/// Builds a `Connection` with split agent/identity roles. It announces
+/// `<label>.<domain_suffix>` when given a label, else `<client_id>.<domain_suffix>`.
 fn build_connection(
     agent_keypair: Arc<dyn TunnelKey>,
     identity_keypair: Arc<dyn TunnelKey>,
+    label: Option<String>,
     domain_suffix: &str,
     cert_extension: Option<&[u8]>,
     acme_staging: bool,
@@ -1671,8 +1712,12 @@ fn build_connection(
             vk.to_sec1_point(true).as_bytes().to_vec()
         }
     };
-    let client_id = hex::encode(&Sha256::digest(&id_bytes)[0..8]);
-    let domain = format!("{}.{}", client_id, domain_suffix);
+    let client_id = tunnel_common::client_id(&id_bytes);
+    let domain = format!(
+        "{}.{}",
+        label.as_deref().unwrap_or(&client_id),
+        domain_suffix
+    );
     let url = format!("https://{}", domain);
 
     let agent_rcgen_key = RcgenRemoteKey::new(Arc::clone(&agent_keypair));
@@ -2116,6 +2161,30 @@ mod tests {
 
     const WAIT: Duration = Duration::from_secs(5);
 
+    #[test]
+    fn named_label_lowercases_and_refuses_client_ids() {
+        assert_eq!(named_label("MyApp").unwrap(), "myapp");
+        assert_eq!(named_label("my-app").unwrap(), "my-app");
+        let too_long = "a".repeat(64);
+        for bad in [
+            "",
+            "myapp.",
+            "my.app",
+            "0123456789ABCDEF",
+            "my_app",
+            "my app",
+            "-myapp",
+            "myapp-",
+            "café",
+            &too_long,
+        ] {
+            assert!(named_label(bad).is_err(), "{bad:?} accepted");
+        }
+        // 15 or 17 hex chars are not a client id.
+        assert!(named_label("0123456789abcde").is_ok());
+        assert!(named_label("0123456789abcdef0").is_ok());
+    }
+
     fn liveness(size: usize) -> Arc<PoolLiveness> {
         Arc::new(PoolLiveness::new(None, "PRI", "127.0.0.1:1", size))
     }
@@ -2136,8 +2205,8 @@ mod tests {
         let key = || -> Arc<dyn TunnelKey> {
             Arc::new(RcgenKey::generate(KeyAlgorithm::EcdsaP256).expect("key"))
         };
-        let conn =
-            build_connection(key(), key(), "localhost", None, false, false).expect("connection");
+        let conn = build_connection(key(), key(), None, "localhost", None, false, false)
+            .expect("connection");
         let shared = Arc::new(H2Shared {
             tag: "PRI".into(),
             server_addr: server_addr.into(),

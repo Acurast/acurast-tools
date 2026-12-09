@@ -101,6 +101,7 @@ async fn main() -> Result<()> {
         acme_root_ca_path: args.acme_root_ca,
         acme_renew_days_before_expiry: args.acme_renew_days,
         auth_handler: None,
+        agent_control: None,
         h2_keepalive: Default::default(),
         sni_passthrough: args.sni_passthrough,
     };

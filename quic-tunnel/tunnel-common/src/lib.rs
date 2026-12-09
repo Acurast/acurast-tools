@@ -9,6 +9,22 @@ use std::{
 };
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadBuf};
 
+/// Client id of an identity key, `hex(sha256(key)[0..8])`: the first label of
+/// `<client_id>.<suffix>`. `key` is the SEC1-compressed P-256 point, matching
+/// the Acurast on-chain `ecdsa::Public` encoding, or the raw Ed25519 key.
+pub fn client_id(key: &[u8]) -> String {
+    hex::encode(&sha2::Sha256::digest(key)[..8])
+}
+
+/// Whether `label` has the form of a [`client_id`]: exactly 16 lowercase hex
+/// chars. A relay reads such a first label as a client id, never as a name.
+pub fn is_client_id_label(label: &str) -> bool {
+    label.len() == 16
+        && label
+            .bytes()
+            .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
 /// QUIC close code for a rejection: the peer retries only at its maximum backoff.
 pub const REJECT_UNAUTHORIZED: u32 = 1;
 /// QUIC close code for a timed-out exchange: the peer may retry.
@@ -481,6 +497,16 @@ impl rustls::server::danger::ClientCertVerifier for SelfSignedVerifier {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn client_id_label_is_exactly_16_lowercase_hex() {
+        assert!(is_client_id_label(&client_id(b"key")));
+        assert!(!is_client_id_label("0123456789ABCDEF"));
+        assert!(!is_client_id_label("0123456789abcde"));
+        assert!(!is_client_id_label("0123456789abcdef0"));
+        assert!(!is_client_id_label("myapp"));
+        assert!(!is_client_id_label("0123456789abcdeg"));
+    }
 
     async fn read_frame(bytes: &[u8]) -> anyhow::Result<Vec<u8>> {
         let mut r = bytes;

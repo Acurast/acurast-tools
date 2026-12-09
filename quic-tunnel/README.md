@@ -299,6 +299,7 @@ Client CLI flags (`./target/release/client --help`):
 | `--server` | _(required, repeatable)_ | Relay address(es) |
 | `--local` | `127.0.0.1:3000` | Local service address |
 | `--domain-suffix` | `localhost` | Suffix used to form `{client_id}.<suffix>` |
+| `--label` | _(none)_ | Label claimed on chain in the zone `--domain-suffix`; the primary announces `<label>.<suffix>` instead, which the relay's auth handler must accept |
 | `--primary-key` | `client.key` | Primary keypair (auto-generated if missing) |
 | `--force-h2` | off | Skip QUIC, use H2 pool only |
 | `--pool-size` | `4` | H2 connections per relay |

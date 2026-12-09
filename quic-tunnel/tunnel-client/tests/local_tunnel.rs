@@ -18,7 +18,6 @@ use std::{
 };
 
 use anyhow::Result;
-use sha2::{Digest, Sha256};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::{TcpListener, TcpStream},
@@ -314,8 +313,8 @@ fn start_relay_denying(api_port: u16) -> (u16, RelayErr) {
     start_relay_with(
         api_port,
         H2KeepAlive::default(),
-        Some(Arc::new(|_pubkey: &[u8], _custom: Option<&[u8]>| {
-            anyhow::bail!("denied by test auth handler")
+        Some(Arc::new(|_req: Arc<tunnel_server::AuthRequest>| {
+            Box::pin(async { anyhow::bail!("denied by test auth handler") })
         })),
     )
 }
@@ -327,7 +326,7 @@ fn start_relay_with(
     h2_keepalive: H2KeepAlive,
     auth_handler: Option<tunnel_server::AuthHandler>,
 ) -> (u16, RelayErr) {
-    let (pub_port, err, shutdown) = start_relay_until(api_port, h2_keepalive, auth_handler);
+    let (pub_port, err, shutdown) = start_relay_until(api_port, h2_keepalive, auth_handler, None);
     // Kept alive for the process: this relay is never asked to stop.
     std::mem::forget(shutdown);
     (pub_port, err)
@@ -339,6 +338,7 @@ fn start_relay_until(
     api_port: u16,
     h2_keepalive: H2KeepAlive,
     auth_handler: Option<tunnel_server::AuthHandler>,
+    agent_control: Option<tunnel_server::AgentControl>,
 ) -> (u16, RelayErr, tokio::sync::oneshot::Sender<()>) {
     let pub_port = free_port();
     let (shutdown_tx, shutdown_rx) = tokio::sync::oneshot::channel::<()>();
@@ -362,6 +362,7 @@ fn start_relay_until(
             acme_root_ca_path: None,
             acme_renew_days_before_expiry: 30,
             auth_handler,
+            agent_control,
             h2_keepalive,
             sni_passthrough: Vec::new(),
         };
@@ -538,8 +539,13 @@ fn seeded_cert_pem(identity: &Arc<dyn TunnelKey>) -> String {
     let point = p256::ecdsa::VerifyingKey::from_sec1_bytes(&identity.public_key_raw())
         .expect("identity pubkey")
         .to_sec1_point(true);
-    let client_id = hex::encode(&Sha256::digest(point.as_bytes())[..8]);
-    rcgen::CertificateParams::new(vec![format!("{client_id}.localhost")])
+    let client_id = tunnel_common::client_id(point.as_bytes());
+    seeded_cert_pem_for(identity, &format!("{client_id}.localhost"))
+}
+
+/// [`seeded_cert_pem`] for any `domain`, e.g. one with a picked label.
+fn seeded_cert_pem_for(identity: &Arc<dyn TunnelKey>, domain: &str) -> String {
+    rcgen::CertificateParams::new(vec![domain.to_string()])
         .expect("seed cert params")
         .self_signed(&RcgenRemoteKey::new(Arc::clone(identity)))
         .expect("seed cert")
@@ -576,6 +582,7 @@ fn tunnel_config(
         local_addr,
         secondary_local_addr: None,
         domain_suffix: "localhost".to_string(),
+        label: None,
         force_h2,
         pool_size: 1,
         acme_email: None,
@@ -1505,7 +1512,8 @@ const SHUTDOWN_NOTICE_TIMEOUT: Duration = Duration::from_secs(3);
 async fn a_graceful_relay_shutdown_is_seen_by_a_quic_agent_at_once() -> Result<()> {
     init_logging();
     let api_port = free_port();
-    let (pub_port, relay_err, shutdown) = start_relay_until(api_port, H2KeepAlive::default(), None);
+    let (pub_port, relay_err, shutdown) =
+        start_relay_until(api_port, H2KeepAlive::default(), None, None);
     wait_listening(api_port, &relay_err).await?;
     let echo = EchoTarget::start().await?;
 
@@ -1659,4 +1667,137 @@ fn zero_pool_size_is_rejected() {
         TunnelClient::new(config).is_err(),
         "pool_size 0 should be rejected by TunnelClient::new"
     );
+}
+
+// ---------------------------------------------------------------------------
+// Tests: a picked label on the primary connection
+// ---------------------------------------------------------------------------
+
+const HOSTNAME: &str = "myapp.localhost";
+
+/// Announces [`HOSTNAME`] on the primary via its label, with a seeded cert for it.
+fn use_label(c: &mut TunnelConfig) {
+    c.label = Some("MyApp".to_string());
+    c.cert_pem = Some(seeded_cert_pem_for(&c.primary_identity.keypair, HOSTNAME));
+}
+
+async fn named_label_is_served_and_terminate_disconnects_it(force_h2: bool) -> Result<()> {
+    init_logging();
+    let api_port = free_port();
+    let control = tunnel_server::AgentControl::new();
+    let allow_all: tunnel_server::AuthHandler =
+        Arc::new(|_req: Arc<tunnel_server::AuthRequest>| Box::pin(async { Ok(None) }));
+    let (pub_port, relay_err, _shutdown) = start_relay_until(
+        api_port,
+        H2KeepAlive::default(),
+        Some(allow_all),
+        Some(control.clone()),
+    );
+    wait_listening(api_port, &relay_err).await?;
+    let echo = EchoTarget::start().await?;
+    let events = Events::default();
+    let sink = events.sink();
+    let client = build_client_with(
+        format!("127.0.0.1:{api_port}"),
+        echo.addr.to_string(),
+        force_h2,
+        // A termination reads as a rejection, retried at max_backoff.
+        ReconnectPolicy {
+            max_attempts: 0,
+            base_backoff: Duration::from_millis(100),
+            max_backoff: Duration::from_millis(200),
+            connect_timeout: Duration::from_secs(5),
+        },
+        move |c| {
+            use_label(c);
+            c.on_connection_event = Some(sink);
+        },
+    );
+    assert_eq!(client.url(), format!("https://{HOSTNAME}"));
+    let secondary_sni = client
+        .secondary_url()
+        .expect("secondary configured")
+        .trim_start_matches("https://")
+        .to_string();
+    assert!(secondary_sni.ends_with(".localhost") && secondary_sni != HOSTNAME);
+
+    let run = tokio::spawn(Arc::clone(&client).run());
+    wait_until_ready(pub_port, HOSTNAME, &relay_err).await?;
+    wait_until_ready(pub_port, &secondary_sni, &relay_err).await?;
+
+    let terminated = control.terminate(|req| req.named && req.domain == HOSTNAME);
+    assert!(terminated >= 1, "no agent announced {HOSTNAME}");
+    wait_for_event(
+        &events,
+        &relay_err,
+        "primary lost",
+        |ev| matches!(ev, ConnectionEvent::Lost { tag, .. } if tag == "PRI"),
+    )
+    .await?;
+    // Both transports learn why, so both back off as for a rejection.
+    let needle = if force_h2 {
+        format!("H2[PRI/127.0.0.1:{api_port}#0]: rejected by relay: unauthorized: terminated")
+    } else {
+        format!("QUIC[PRI/127.0.0.1:{api_port}]: rejected by relay: unauthorized: terminated")
+    };
+    wait_logged(&format!("127.0.0.1:{api_port}"), &needle, READY_TIMEOUT).await?;
+    assert_eq!(
+        events.count(|ev| matches!(ev, ConnectionEvent::Lost { tag, .. } if tag == "SEC")),
+        0,
+        "terminate reached the secondary"
+    );
+    // The handler still allows it: the client reconnects under the same name.
+    wait_until_ready(pub_port, HOSTNAME, &relay_err).await?;
+
+    client.stop();
+    timeout(RELEASE_TIMEOUT, run).await???;
+    assert_no_acme_activity();
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn quic_named_label_is_served_and_terminate_disconnects_it() -> Result<()> {
+    named_label_is_served_and_terminate_disconnects_it(false).await
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn h2_named_label_is_served_and_terminate_disconnects_it() -> Result<()> {
+    named_label_is_served_and_terminate_disconnects_it(true).await
+}
+
+async fn named_label_is_rejected_by_a_relay_without_auth_handler(force_h2: bool) -> Result<()> {
+    init_logging();
+    let (api_port, _pub_port, relay_err) = start_relay();
+    wait_listening(api_port, &relay_err).await?;
+    let events = Events::default();
+    let sink = events.sink();
+    let client = build_client_with(
+        format!("127.0.0.1:{api_port}"),
+        format!("127.0.0.1:{}", free_port()),
+        force_h2,
+        ReconnectPolicy::default(),
+        move |c| {
+            use_label(c);
+            c.on_connection_event = Some(sink);
+        },
+    );
+    let run = tokio::spawn(Arc::clone(&client).run());
+    wait_for_event(&events, &relay_err, "primary rejected", |ev| {
+        matches!(ev, ConnectionEvent::AttemptFailed { tag, cause, .. }
+            if tag == "PRI" && cause.contains("named domains need an auth handler"))
+    })
+    .await?;
+    client.stop();
+    timeout(RELEASE_TIMEOUT, run).await???;
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn quic_named_label_is_rejected_by_a_relay_without_auth_handler() -> Result<()> {
+    named_label_is_rejected_by_a_relay_without_auth_handler(false).await
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn h2_named_label_is_rejected_by_a_relay_without_auth_handler() -> Result<()> {
+    named_label_is_rejected_by_a_relay_without_auth_handler(true).await
 }

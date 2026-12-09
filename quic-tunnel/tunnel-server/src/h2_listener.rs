@@ -1,5 +1,6 @@
 use log::{debug, warn};
 use std::net::SocketAddr;
+use std::sync::Arc;
 use std::time::Duration;
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::OwnedSemaphorePermit;
@@ -9,10 +10,8 @@ use tunnel_common::{
 };
 
 use crate::admission::{AUTH_EXCHANGE_TIMEOUT, Admission, KEY_AUTH_TIMEOUT};
-use crate::util::{
-    allowed_suffix, custom_data_from_cert, normalize_host, pubkey_from_cert,
-    recover_identity_pubkey, register, txt_authorizes,
-};
+use crate::auth::{AuthError, AuthorizedGuard, Revoke, admit};
+use crate::util::{custom_data_from_cert, pubkey_from_cert, register};
 use crate::{
     Agent, ListenerCtx, PendingAlpnConn, PendingAlpnMap, pending_alpn_insert, pending_alpn_remove,
 };
@@ -103,25 +102,15 @@ async fn handle_h2_connection(
     if let Some(ref bytes) = custom_data {
         debug!("H2: {} custom data ({} bytes)", remote, bytes.len());
     }
-    let auth_token: Option<Vec<u8>> = if let Some(ref handler) = ctx.auth_handler {
-        let pubkey = match pubkey_from_cert(peer_cert) {
-            Some(pk) => pk,
-            None => {
-                warn!("H2: could not extract pubkey from {}", remote);
-                h2_reject(tls_stream, remote, "unauthorized: client certificate").await;
-                return None;
-            }
-        };
-        match handler(&pubkey, custom_data.as_deref()) {
-            Ok(token) => token,
-            Err(e) => {
-                warn!("H2: auth denied for {}: {}", remote, e);
-                h2_reject(tls_stream, remote, "unauthorized: auth handler rejected").await;
-                return None;
-            }
+    // Only the auth handler reads the key, so only it requires one.
+    let agent_pubkey = match pubkey_from_cert(peer_cert) {
+        Some(pk) => pk,
+        None if ctx.auth_handler.is_none() => Vec::new(),
+        None => {
+            warn!("H2: could not extract pubkey from {}", remote);
+            h2_reject(tls_stream, remote, "unauthorized: client certificate").await;
+            return None;
         }
-    } else {
-        None
     };
     debug!("H2: {} starting control exchange", remote);
 
@@ -176,14 +165,31 @@ async fn handle_h2_connection(
         let _ = h2_conn.await;
     });
 
-    let domain = match tokio::time::timeout(
+    // Terminating tells the agent why, as a QUIC close does, so it backs off
+    // the same; then stopping the driver fails every request on the connection.
+    let revoke: Revoke = {
+        let terminate = conn_task.abort_handle();
+        let sender = h2_sender.clone();
+        // `terminate` may be called from outside the runtime.
+        let runtime = tokio::runtime::Handle::current();
+        Arc::new(move || {
+            let terminate = terminate.clone();
+            let mut sender = sender.clone();
+            runtime.spawn(async move {
+                h2_send_reject(&mut sender, "unauthorized: terminated").await;
+                terminate.abort();
+            });
+        })
+    };
+    let guard = match tokio::time::timeout(
         AUTH_EXCHANGE_TIMEOUT,
         h2_auth_exchange(
             &mut h2_sender,
             remote,
-            &ctx.domain_suffixes,
-            auth_token,
-            &ctx.resolver,
+            &ctx,
+            agent_pubkey,
+            custom_data,
+            revoke,
         ),
     )
     .await
@@ -206,6 +212,7 @@ async fn handle_h2_connection(
     // Authenticated: restore data-sized flow control and release the budget.
     let _ = raise_tx.send(());
     drop(permit);
+    let domain = guard.request.domain.clone();
 
     // Liveness from here on, including the ACME wait: a dead peer fails the PING
     // and aborting the driver fails every pending request.
@@ -256,10 +263,9 @@ async fn handle_h2_connection(
     }
 
     // Awaiting the supervisor is what unregisters the agent on disconnect.
-    register(&ctx.agents, domain, Agent::H2(h2_sender), async move {
+    register(&ctx.agents, guard, Agent::H2(h2_sender), async move {
         let _ = supervisor.await;
-    })
-    .await;
+    });
     Some(())
 }
 
@@ -330,15 +336,16 @@ async fn raise_windows(conn: &mut H2Conn) -> bool {
 }
 
 /// Reads and verifies the peer's identity: the announced domain, the recoverable
-/// signature binding it, the suffix allowlist and the DNS TXT authorization.
-/// Returns the normalized domain, which the agent is registered and routed under.
+/// signature over it, the suffix allowlist and the authorization (auth handler
+/// and DNS TXT).
 async fn h2_auth_exchange(
     sender: &mut h2::client::SendRequest<bytes::Bytes>,
     remote: SocketAddr,
-    domain_suffixes: &[String],
-    auth_token: Option<Vec<u8>>,
-    resolver: &hickory_resolver::TokioAsyncResolver,
-) -> Option<String> {
+    ctx: &ListenerCtx,
+    agent_pubkey: Vec<u8>,
+    custom_data: Option<Vec<u8>>,
+    revoke: Revoke,
+) -> Option<AuthorizedGuard> {
     // Step 1: GET /_ctrl/domain — client responds with domain in body
     let domain = {
         let req = http::Request::builder()
@@ -392,66 +399,20 @@ async fn h2_auth_exchange(
             }
         }
     };
-    let pubkey = match recover_identity_pubkey(&domain, &sig_bytes) {
-        Some(pk) => pk,
-        None => {
-            warn!(
-                "H2: identity signature does not bind to id in domain {} from {}",
-                domain, remote
-            );
-            h2_send_reject(sender, "unauthorized: identity signature").await;
-            return None;
+    match admit(ctx, &domain, &sig_bytes, agent_pubkey, custom_data, revoke).await {
+        Ok(guard) => {
+            let req = &guard.request;
+            debug!("H2: {} domain={} named={}", remote, req.domain, req.named);
+            Some(guard)
         }
-    };
-    let id = domain.split('.').next()?.to_string();
-    debug!(
-        "H2: {} id={} recovered identity pubkey ({} bytes)",
-        remote,
-        id,
-        pubkey.len()
-    );
-
-    if !allowed_suffix(&domain, domain_suffixes) {
-        warn!(
-            "H2: domain {} has no allowed suffix (allowed: {:?})",
-            domain, domain_suffixes
-        );
-        h2_send_reject(sender, "unauthorized: domain suffix not allowed").await;
-        return None;
-    }
-    debug!("H2: domain={}", domain);
-
-    // Step 2b: DNS TXT validation (only when auth_handler returned a deployment_source)
-    if let Some(ref deployment_source) = auth_token {
-        let host = domain.split_once('.').map(|x| x.1).unwrap_or("");
-        let txt_name = format!("_acu.{}.", host);
-        match resolver.txt_lookup(&txt_name).await {
-            Ok(lookup) => {
-                let values: Vec<&[u8]> = lookup
-                    .iter()
-                    .flat_map(|r| r.txt_data().iter().map(|d| d.as_ref()))
-                    .collect();
-                if !txt_authorizes(&values, deployment_source, host) {
-                    warn!(
-                        "H2: TXT record mismatch for {} (client_id={})",
-                        txt_name, id
-                    );
-                    h2_send_reject(
-                        sender,
-                        "unauthorized: deployment source not authorized by TXT",
-                    )
-                    .await;
-                    return None;
-                }
+        Err(e) => {
+            warn!("H2: {} not authorized: {}", remote, e);
+            if let AuthError::Denied { reason, .. } = e {
+                h2_send_reject(sender, reason).await;
             }
-            Err(e) => {
-                warn!("H2: TXT lookup failed for {}: {}", txt_name, e);
-                return None;
-            }
+            None
         }
     }
-
-    Some(normalize_host(&domain))
 }
 
 /// Step 3: `GET /_ctrl/key_auth` — empty means the client's cert is cached,

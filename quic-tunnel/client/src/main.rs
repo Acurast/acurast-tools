@@ -29,6 +29,11 @@ struct Args {
     #[arg(long, default_value = "localhost")]
     domain_suffix: String,
 
+    /// Label claimed on chain in the zone `--domain-suffix`: the primary announces
+    /// `<label>.<domain-suffix>` instead of `<client_id>.<domain-suffix>`
+    #[arg(long)]
+    label: Option<String>,
+
     /// Path to the persistent primary keypair file (generated if absent)
     #[arg(long, default_value = "client.key")]
     primary_key: String,
@@ -115,6 +120,7 @@ async fn main() -> Result<()> {
         local_addr: args.local,
         secondary_local_addr: args.secondary_local,
         domain_suffix: args.domain_suffix,
+        label: args.label,
         force_h2: args.force_h2,
         pool_size: args.pool_size,
         acme_email: args.acme_email,

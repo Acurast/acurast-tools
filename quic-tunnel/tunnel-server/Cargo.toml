@@ -37,3 +37,6 @@ yasna = { workspace = true }
 base64 = { workspace = true }
 hickory-resolver = { workspace = true }
 p256 = { workspace = true }
+
+[dev-dependencies]
+env_logger = { workspace = true }
