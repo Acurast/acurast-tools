@@ -57,6 +57,7 @@ fn server_config(api_port: u16, pub_port: u16, target: SocketAddr) -> ServerConf
         acme_root_ca_path: None,
         acme_renew_days_before_expiry: 30,
         auth_handler: None,
+        agent_control: None,
         h2_keepalive: Default::default(),
         sni_passthrough: vec![SniPassthrough {
             hostname: RELAY_HOST.into(),

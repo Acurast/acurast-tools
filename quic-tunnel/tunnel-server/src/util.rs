@@ -5,21 +5,26 @@ use tls_parser::{
 };
 use tunnel_common::CUSTOM_DATA_EXT_OID_STR;
 
+use crate::auth::AuthorizedGuard;
 use crate::{Agent, AgentMap};
 
-pub(crate) async fn register(
+/// Adds `agent` to the pool for its domain until `done` resolves; `guard`
+/// keeps it terminable until then.
+pub(crate) fn register(
     agents: &AgentMap,
-    id: String,
+    guard: AuthorizedGuard,
     agent: Agent,
     done: impl std::future::Future<Output = ()> + Send + 'static,
 ) {
-    let uid: u64 = rand::random();
+    let uid = guard.uid;
+    let id = guard.request.domain.clone();
     info!("LINK ADD: {} (uid: {})", id, uid);
     agents.entry(id.clone()).or_default().push(uid, agent);
 
     let agents = agents.clone();
     tokio::spawn(async move {
         done.await;
+        drop(guard);
         info!("LINK REMOVE: {} (uid: {})", id, uid);
         if let Some(mut pool) = agents.get_mut(&id) {
             pool.remove(uid);
@@ -43,16 +48,9 @@ pub(crate) fn allowed_suffix(domain: &str, suffixes: &[String]) -> bool {
         .any(|s| domain.ends_with(&format!(".{}", s)))
 }
 
-/// Derives a client_id from a SEC1-compressed P-256 public key (33 bytes),
-/// matching the Acurast on-chain `ecdsa::Public` encoding.
-pub(crate) fn id_from_pubkey(pubkey_sec1_compressed: &[u8]) -> String {
-    hex::encode(&Sha256::digest(pubkey_sec1_compressed)[0..8])
-}
-
-/// Recovers the identity public key from a 65-byte `r || s || v` P-256 signature
-/// over the announced domain. Returns `Some(pubkey_sec1_compressed)` (33 bytes)
-/// when the recovered key's id hashes to the first label of `domain`.
-pub(crate) fn recover_identity_pubkey(domain: &str, sig_recoverable: &[u8]) -> Option<Vec<u8>> {
+/// Recovers the signer's public key from a 65-byte `r || s || v` P-256
+/// signature over the announced domain, SEC1-compressed (33 bytes).
+pub(crate) fn recover_signer(domain: &str, sig_recoverable: &[u8]) -> Option<Vec<u8>> {
     use p256::ecdsa::{RecoveryId, Signature, VerifyingKey};
     let (sig, v) = match sig_recoverable {
         [sig @ .., v] if sig.len() == 64 => (Signature::from_slice(sig).ok()?, *v),
@@ -61,14 +59,7 @@ pub(crate) fn recover_identity_pubkey(domain: &str, sig_recoverable: &[u8]) -> O
     let vk =
         VerifyingKey::recover_from_msg(domain.as_bytes(), &sig, RecoveryId::from_byte(v)?).ok()?;
     // Compress to match the client-side client_id derivation (33-byte SEC1).
-    let ep = vk.to_sec1_point(true);
-    let pubkey = ep.as_bytes();
-    let id_target = domain.split('.').next()?;
-    if id_from_pubkey(pubkey) == id_target {
-        Some(pubkey.to_vec())
-    } else {
-        None
-    }
+    Some(vk.to_sec1_point(true).as_bytes().to_vec())
 }
 
 pub(crate) fn pubkey_from_cert(cert_der: &[u8]) -> Option<Vec<u8>> {

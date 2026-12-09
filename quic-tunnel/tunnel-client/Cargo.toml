@@ -19,8 +19,6 @@ tokio-rustls = { workspace = true }
 rcgen = { workspace = true }
 yasna = { workspace = true }
 anyhow = { workspace = true }
-sha2 = { workspace = true }
-hex = { workspace = true }
 h2 = { workspace = true }
 http = { workspace = true }
 bytes = { workspace = true }

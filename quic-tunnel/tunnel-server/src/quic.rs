@@ -4,10 +4,10 @@ use tokio::sync::OwnedSemaphorePermit;
 use tunnel_common::{CLOSE_TIMEOUT, REJECT_UNAUTHORIZED, ctrl_read, ctrl_write};
 
 use crate::admission::{AUTH_EXCHANGE_TIMEOUT, Admission, KEY_AUTH_TIMEOUT};
-use crate::util::{
-    allowed_suffix, custom_data_from_cert, normalize_host, pubkey_from_cert,
-    recover_identity_pubkey, register, txt_authorizes,
-};
+use std::sync::Arc;
+
+use crate::auth::{AuthError, AuthorizedGuard, Revoke, admit};
+use crate::util::{custom_data_from_cert, pubkey_from_cert, register};
 use crate::{
     Agent, ListenerCtx, PendingAlpnConn, PendingAlpnMap, pending_alpn_insert, pending_alpn_remove,
 };
@@ -50,35 +50,22 @@ async fn handle_quic_connection(
     if let Some(ref att) = custom_data {
         debug!("QUIC: {} custom data ({} bytes)", remote, att.len());
     }
-    let auth_token: Option<Vec<u8>> = if let Some(ref handler) = ctx.auth_handler {
-        let pubkey = match pubkey_from_cert(first_cert) {
-            Some(pk) => pk,
-            None => {
-                warn!("QUIC: could not extract pubkey from {}", remote);
-                conn.close(
-                    quinn::VarInt::from_u32(REJECT_UNAUTHORIZED),
-                    b"unauthorized: client certificate",
-                );
-                return None;
-            }
-        };
-        match handler(&pubkey, custom_data.as_deref()) {
-            Ok(token) => token,
-            Err(e) => {
-                warn!("QUIC: auth denied for {}: {}", remote, e);
-                conn.close(
-                    quinn::VarInt::from_u32(REJECT_UNAUTHORIZED),
-                    b"unauthorized: auth handler rejected",
-                );
-                return None;
-            }
+    // Only the auth handler reads the key, so only it requires one.
+    let agent_pubkey = match pubkey_from_cert(first_cert) {
+        Some(pk) => pk,
+        None if ctx.auth_handler.is_none() => Vec::new(),
+        None => {
+            warn!("QUIC: could not extract pubkey from {}", remote);
+            conn.close(
+                quinn::VarInt::from_u32(REJECT_UNAUTHORIZED),
+                b"unauthorized: client certificate",
+            );
+            return None;
         }
-    } else {
-        None
     };
     debug!("QUIC: {} starting control exchange", remote);
 
-    let (mut ctrl_send, mut ctrl_recv, domain) =
+    let (mut ctrl_send, mut ctrl_recv, guard) =
         match tokio::time::timeout(AUTH_EXCHANGE_TIMEOUT, async {
             let (ctrl_send, mut ctrl_recv) = match conn.accept_bi().await {
                 Ok(s) => s,
@@ -90,16 +77,16 @@ async fn handle_quic_connection(
                     return None;
                 }
             };
-            let domain = quic_auth_exchange(
+            let guard = quic_auth_exchange(
                 &conn,
                 &mut ctrl_recv,
                 remote,
-                &ctx.domain_suffixes,
-                auth_token,
-                &ctx.resolver,
+                &ctx,
+                agent_pubkey,
+                custom_data,
             )
             .await?;
-            Some((ctrl_send, ctrl_recv, domain))
+            Some((ctrl_send, ctrl_recv, guard))
         })
         .await
         {
@@ -120,6 +107,7 @@ async fn handle_quic_connection(
 
     // Authenticated: stop counting against the unauthenticated budget.
     drop(permit);
+    let domain = guard.request.domain.clone();
 
     // Step 3: key_auth — empty means the cert is cached, non-empty means an ACME
     // challenge is in progress.
@@ -149,21 +137,21 @@ async fn handle_quic_connection(
             let _ = conn.closed().await;
         }
     };
-    register(&ctx.agents, domain, Agent::Quic(conn), done).await;
+    register(&ctx.agents, guard, Agent::Quic(conn), done);
     Some(())
 }
 
 /// Reads and verifies the peer's identity: the announced domain, the recoverable
-/// signature binding it, the suffix allowlist and the DNS TXT authorization.
-/// Returns the normalized domain, which the agent is registered and routed under. The key-auth frame is read by the caller.
+/// signature over it, the suffix allowlist and the authorization (auth handler
+/// and DNS TXT). The key-auth frame is read by the caller.
 async fn quic_auth_exchange(
     conn: &quinn::Connection,
     ctrl_recv: &mut quinn::RecvStream,
     remote: SocketAddr,
-    domain_suffixes: &[String],
-    auth_token: Option<Vec<u8>>,
-    resolver: &hickory_resolver::TokioAsyncResolver,
-) -> Option<String> {
+    ctx: &ListenerCtx,
+    agent_pubkey: Vec<u8>,
+    custom_data: Option<Vec<u8>>,
+) -> Option<AuthorizedGuard> {
     // Step 1: read domain from client
     let domain_bytes = match ctrl_read(ctrl_recv).await {
         Ok(d) => d,
@@ -191,71 +179,32 @@ async fn quic_auth_exchange(
             return None;
         }
     };
-    let pubkey = match recover_identity_pubkey(&domain, &sig_bytes) {
-        Some(pk) => pk,
-        None => {
-            warn!(
-                "QUIC: identity signature does not bind to id in domain {} from {}",
-                domain, remote
-            );
+    let revoke: Revoke = {
+        let conn = conn.clone();
+        Arc::new(move || {
             conn.close(
                 quinn::VarInt::from_u32(REJECT_UNAUTHORIZED),
-                b"unauthorized: identity signature",
-            );
-            return None;
-        }
+                b"unauthorized: terminated",
+            )
+        })
     };
-    let id = domain.split('.').next()?.to_string();
-    debug!(
-        "QUIC: {} id={} recovered identity pubkey ({} bytes)",
-        remote,
-        id,
-        pubkey.len()
-    );
-
-    if !allowed_suffix(&domain, domain_suffixes) {
-        warn!(
-            "QUIC: domain {} has no allowed suffix (allowed: {:?})",
-            domain, domain_suffixes
-        );
-        conn.close(
-            quinn::VarInt::from_u32(REJECT_UNAUTHORIZED),
-            b"unauthorized: domain suffix not allowed",
-        );
-        return None;
-    }
-    debug!("QUIC: domain={}", domain);
-
-    // Step 2b: DNS TXT validation (only when auth_handler returned a deployment_source)
-    if let Some(ref deployment_source) = auth_token {
-        let host = domain.split_once('.').map(|x| x.1).unwrap_or("");
-        let txt_name = format!("_acu.{}.", host);
-        match resolver.txt_lookup(&txt_name).await {
-            Ok(lookup) => {
-                let values: Vec<&[u8]> = lookup
-                    .iter()
-                    .flat_map(|r| r.txt_data().iter().map(|d| d.as_ref()))
-                    .collect();
-                if !txt_authorizes(&values, deployment_source, host) {
-                    warn!(
-                        "QUIC: TXT record mismatch for {} (client_id={})",
-                        txt_name, id
-                    );
-                    conn.close(
-                        quinn::VarInt::from_u32(REJECT_UNAUTHORIZED),
-                        b"unauthorized: deployment source not authorized by TXT",
-                    );
-                    return None;
-                }
+    match admit(ctx, &domain, &sig_bytes, agent_pubkey, custom_data, revoke).await {
+        Ok(guard) => {
+            let req = &guard.request;
+            debug!("QUIC: {} domain={} named={}", remote, req.domain, req.named);
+            Some(guard)
+        }
+        Err(e) => {
+            warn!("QUIC: {} not authorized: {}", remote, e);
+            if let AuthError::Denied { reason, .. } = e {
+                conn.close(
+                    quinn::VarInt::from_u32(REJECT_UNAUTHORIZED),
+                    reason.as_bytes(),
+                );
             }
-            Err(e) => {
-                warn!("QUIC: TXT lookup failed for {}: {}", txt_name, e);
-                return None;
-            }
+            None
         }
     }
-
-    Some(normalize_host(&domain))
 }
 
 /// Services the client's TLS-ALPN-01 challenge: registers the connection so

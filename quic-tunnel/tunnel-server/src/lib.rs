@@ -1,5 +1,6 @@
 mod admission;
 mod alpn;
+mod auth;
 mod cert;
 mod h2_listener;
 mod public;
@@ -18,19 +19,45 @@ use std::{
     time::Duration,
 };
 
-/// Handler invoked after TLS handshake to authenticate a connecting client.
-/// Receives the raw public key bytes
-/// and the optional custom extension data (decoded from its OCTET STRING wrapper)
-/// from the client's self-signed certificate.
+pub use auth::AgentControl;
+
+/// What a connecting agent presented, passed to the [`AuthHandler`] once its
+/// announced domain and identity signature are verified.
+pub struct AuthRequest {
+    /// Public key of the agent's self-signed TLS client certificate.
+    pub agent_pubkey: Vec<u8>,
+    /// The certificate's custom extension data, decoded from its OCTET STRING wrapper.
+    pub custom_data: Option<Vec<u8>>,
+    /// The announced domain, normalized: lowercase, no trailing dot.
+    pub domain: String,
+    /// `false` when the first label is the client id of `identity_pubkey`
+    /// (`<hex_id>.<suffix>`); `true` for any other first label (`<label>.<zone>`),
+    /// which the handler alone authorizes: any key can sign any label, so the
+    /// relay does not check that `identity_pubkey` owns it.
+    pub named: bool,
+    /// SEC1-compressed P-256 key that signed `domain`.
+    pub identity_pubkey: Vec<u8>,
+}
+
+/// Handler that authorizes a connecting agent, called after its announced
+/// domain and identity signature are verified. It runs within the auth exchange
+/// timeout: a handler still pending when that expires is dropped and the agent
+/// refused. To disconnect agents it allowed, use [`AgentControl::terminate`].
+///
+/// For a named domain ([`AuthRequest::named`]) the relay verifies only which key
+/// signed the announce, never that this key owns the label. The handler must
+/// check that `identity_pubkey` owns the label, e.g. on chain, or return `Err`.
+/// A handler that allows without that check lets any agent take any label.
 ///
 /// Return values:
 /// - `Ok(None)` — allow the connection, no DNS TXT verification.
-/// - `Ok(Some(deployment_source))` — allow the connection; the server verifies
-///   that a DNS TXT record at `_acu.<host>` matches
-///   `base64(sha256(deployment_source || host))` before completing the control
-///   exchange.
+/// - `Ok(Some(deployment_source))` — allow the connection once a DNS TXT record
+///   at `_acu.<host>`, `<host>` being the domain without its first label,
+///   matches `base64(sha256(deployment_source || host))`.
 /// - `Err(...)` — deny the connection (the error message is logged).
-pub type AuthHandler = Arc<dyn Fn(&[u8], Option<&[u8]>) -> Result<Option<Vec<u8>>> + Send + Sync>;
+pub type AuthHandler =
+    Arc<dyn Fn(Arc<AuthRequest>) -> BoxFuture<'static, Result<Option<Vec<u8>>>> + Send + Sync>;
+pub use futures::future::BoxFuture;
 use tokio::net::TcpListener;
 pub use tunnel_common::H2KeepAlive;
 use tunnel_common::{QUIC_KEEP_ALIVE_INTERVAL, QUIC_MAX_IDLE_TIMEOUT};
@@ -120,6 +147,9 @@ struct ListenerCtx {
     domain_suffixes: Arc<Vec<String>>,
     auth_handler: Option<AuthHandler>,
     resolver: Arc<hickory_resolver::TokioAsyncResolver>,
+    agent_control: AgentControl,
+    /// The relay's own ACME domain, normalized: no agent may announce it.
+    acme_domain: Option<String>,
 }
 
 /// Where the ACME-managed cert is kept when `ServerConfig::cert_path` is `None`.
@@ -161,9 +191,13 @@ pub struct ServerConfig {
     /// Renew the server ACME cert this many days before expiry (default 30).
     /// Only applies when `acme_domain` is set; externally managed certs are unaffected.
     pub acme_renew_days_before_expiry: u32,
-    /// Optional callback for client authentication, called before the control
-    /// exchange; an `Err` denies the connection. `None` accepts all clients.
+    /// Optional callback for client authentication (see [`AuthHandler`]); an
+    /// `Err` denies the connection. `None` accepts all clients announcing
+    /// `<hex_id>.<suffix>` and refuses named domains.
     pub auth_handler: Option<AuthHandler>,
+    /// Lets the embedder disconnect agents, e.g. when state `auth_handler`
+    /// reads has changed.
+    pub agent_control: Option<AgentControl>,
     /// PING liveness for H2 agent connections; QUIC agents have the transport's
     /// own keep-alive.
     pub h2_keepalive: H2KeepAlive,
@@ -319,6 +353,8 @@ pub async fn run_until(config: ServerConfig, shutdown: impl Future<Output = ()>)
         domain_suffixes,
         auth_handler: config.auth_handler.clone(),
         resolver,
+        agent_control: config.agent_control.clone().unwrap_or_default(),
+        acme_domain: config.acme_domain.as_deref().map(util::normalize_host),
     };
     let _quic_handle = AbortOnDrop(tokio::spawn(quic::run_quic_listener(
         quic_endpoint.clone(),
