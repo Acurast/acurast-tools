@@ -1765,6 +1765,76 @@ async fn h2_named_label_is_served_and_terminate_disconnects_it() -> Result<()> {
     named_label_is_served_and_terminate_disconnects_it(true).await
 }
 
+/// Terminations of sessions that were up never add up: each one costs a fresh
+/// budget a single attempt, so a budget of 2 outlasts any number of them.
+async fn terminating_a_live_session_resets_the_retry_budget(force_h2: bool) -> Result<()> {
+    init_logging();
+    let api_port = free_port();
+    let control = tunnel_server::AgentControl::new();
+    let allow_all: tunnel_server::AuthHandler =
+        Arc::new(|_req: Arc<tunnel_server::AuthRequest>| Box::pin(async { Ok(None) }));
+    let (_pub_port, relay_err, _shutdown) = start_relay_until(
+        api_port,
+        H2KeepAlive::default(),
+        Some(allow_all),
+        Some(control.clone()),
+    );
+    wait_listening(api_port, &relay_err).await?;
+    let echo = EchoTarget::start().await?;
+    let events = Events::default();
+    let sink = events.sink();
+    let client = build_client_with(
+        format!("127.0.0.1:{api_port}"),
+        echo.addr.to_string(),
+        force_h2,
+        ReconnectPolicy {
+            max_attempts: 2,
+            base_backoff: Duration::from_millis(100),
+            max_backoff: Duration::from_millis(200),
+            connect_timeout: Duration::from_secs(5),
+        },
+        move |c| c.on_connection_event = Some(sink),
+    );
+    let primary = client.url().trim_start_matches("https://").to_string();
+    let run = tokio::spawn(Arc::clone(&client).run());
+
+    let pri_up = |ev: &ConnectionEvent| {
+        matches!(ev, ConnectionEvent::Established { tag, .. } if tag == "PRI")
+    };
+    for round in 1..=3 {
+        poll_until(
+            READY_TIMEOUT,
+            Duration::from_millis(50),
+            &format!("primary established {round} times"),
+            || (events.count(pri_up) >= round).then_some(()),
+        )
+        .await
+        .map_err(|e| anyhow::anyhow!("{e}; events seen: {:?}", events.all()))?;
+        if round < 3 {
+            assert!(
+                control.terminate(|req| req.domain == primary) >= 1,
+                "no agent for {primary}"
+            );
+        }
+    }
+    assert!(!run.is_finished(), "client gave up after terminations of live sessions");
+
+    client.stop();
+    timeout(RELEASE_TIMEOUT, run).await???;
+    assert_no_acme_activity();
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn quic_terminating_a_live_session_resets_the_retry_budget() -> Result<()> {
+    terminating_a_live_session_resets_the_retry_budget(false).await
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn h2_terminating_a_live_session_resets_the_retry_budget() -> Result<()> {
+    terminating_a_live_session_resets_the_retry_budget(true).await
+}
+
 async fn named_label_is_rejected_by_a_relay_without_auth_handler(force_h2: bool) -> Result<()> {
     init_logging();
     let (api_port, _pub_port, relay_err) = start_relay();

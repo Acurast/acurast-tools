@@ -786,7 +786,12 @@ impl TunnelClient {
 
             let failure = match outcome {
                 SessionOutcome::Stopped => return Ok(()),
-                SessionOutcome::Lost => None,
+                // Before the rejection check: a relay that terminates a session that was up
+                // costs one attempt of a fresh budget, not one on top of the earlier failures.
+                SessionOutcome::Lost => {
+                    retry.recovered();
+                    None
+                }
                 SessionOutcome::NeverUp(failure) => Some(failure),
             };
             let mut delay = None;
@@ -823,7 +828,6 @@ impl TunnelClient {
                 }
                 Some(failure.cause)
             } else {
-                retry.recovered();
                 None
             };
 
@@ -1256,6 +1260,9 @@ impl TunnelClient {
                     return SessionOutcome::Stopped;
                 }
                 _ = rejection.wait_for(|r| r.is_some()) => {
+                    if live.ever_up() {
+                        return SessionOutcome::Lost;
+                    }
                     return SessionOutcome::NeverUp(shared.take_failure());
                 }
                 _ = live.wait_down() => {

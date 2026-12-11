@@ -18,7 +18,7 @@ dependencies = [
 
 [[package]]
 name = "acurast-p2p"
-version = "0.1.10"
+version = "0.1.11"
 dependencies = [
  "acurast-p2p-proto",
  "acurast-p2p-registry",
@@ -36,7 +36,7 @@ dependencies = [
 
 [[package]]
 name = "acurast-p2p-cli"
-version = "0.1.10"
+version = "0.1.11"
 dependencies = [
  "acurast-p2p",
  "acurast-p2p-proto",
@@ -60,7 +60,7 @@ dependencies = [
 
 [[package]]
 name = "acurast-p2p-ffi"
-version = "0.1.10"
+version = "0.1.11"
 dependencies = [
  "acurast-p2p",
  "async-trait",
@@ -75,7 +75,7 @@ dependencies = [
 
 [[package]]
 name = "acurast-p2p-proto"
-version = "0.1.10"
+version = "0.1.11"
 dependencies = [
  "blake2",
  "hex-literal",
@@ -85,7 +85,7 @@ dependencies = [
 
 [[package]]
 name = "acurast-p2p-registry"
-version = "0.1.10"
+version = "0.1.11"
 dependencies = [
  "acurast-p2p-proto",
  "iroh",
@@ -95,7 +95,7 @@ dependencies = [
 
 [[package]]
 name = "acurast-p2p-relay"
-version = "0.1.10"
+version = "0.1.11"
 dependencies = [
  "acurast-p2p-proto",
  "acurast-p2p-registry",
@@ -113,7 +113,7 @@ dependencies = [
 
 [[package]]
 name = "acurast-processor-ffi"
-version = "0.1.10"
+version = "0.1.11"
 dependencies = [
  "acubench",
  "acurast-p2p-ffi",
@@ -150,7 +150,7 @@ dependencies = [
 
 [[package]]
 name = "acurast-sr25519"
-version = "0.1.10"
+version = "0.1.11"
 dependencies = [
  "blake2",
  "hex",
@@ -5299,7 +5299,7 @@ checksum = "e421abadd41a4225275504ea4d6566923418b7f05506fbc9c0fe86ba7396114b"
 
 [[package]]
 name = "tunnel-cli"
-version = "0.1.10"
+version = "0.1.11"
 dependencies = [
  "anyhow",
  "clap",
@@ -5313,7 +5313,7 @@ dependencies = [
 
 [[package]]
 name = "tunnel-client"
-version = "0.1.10"
+version = "0.1.11"
 dependencies = [
  "anyhow",
  "bytes",
@@ -5343,7 +5343,7 @@ dependencies = [
 
 [[package]]
 name = "tunnel-client-ffi"
-version = "0.1.10"
+version = "0.1.11"
 dependencies = [
  "android_logger",
  "anyhow",
@@ -5360,7 +5360,7 @@ dependencies = [
 
 [[package]]
 name = "tunnel-common"
-version = "0.1.10"
+version = "0.1.11"
 dependencies = [
  "anyhow",
  "bytes",
@@ -5377,7 +5377,7 @@ dependencies = [
 
 [[package]]
 name = "tunnel-relay"
-version = "0.1.10"
+version = "0.1.11"
 dependencies = [
  "anyhow",
  "clap",
@@ -5392,7 +5392,7 @@ dependencies = [
 
 [[package]]
 name = "tunnel-server"
-version = "0.1.10"
+version = "0.1.11"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -5478,7 +5478,7 @@ dependencies = [
 
 [[package]]
 name = "uniffi-bindgen"
-version = "0.1.10"
+version = "0.1.11"
 dependencies = [
  "uniffi",
 ]
