@@ -21,6 +21,7 @@ let package = Package(
         .library(name: "AcurastSr25519", targets: ["AcurastSr25519"]),
         .library(name: "AcurastSDK", targets: ["AcurastSDK"]),
         .library(name: "Acubench", targets: ["Acubench"]),
+        .library(name: "AcurastTunnel", targets: ["AcurastTunnel"]),
     ],
     targets: [
         .binaryTarget(name: "AcurastProcessorFFI", path: "ios/AcurastProcessorFFI.xcframework"),
@@ -40,6 +41,12 @@ let package = Package(
             name: "AcurastSDK",
             dependencies: ["AcurastProcessorFFI"],
             path: "ios/Sources/AcurastSDK",
+            linkerSettings: systemFrameworks
+        ),
+        .target(
+            name: "AcurastTunnel",
+            dependencies: ["AcurastProcessorFFI"],
+            path: "ios/Sources/AcurastTunnel",
             linkerSettings: systemFrameworks
         ),
         .target(

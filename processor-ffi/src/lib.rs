@@ -5,13 +5,13 @@
 //! keep their own namespaces (`acurast_p2p_ffi`, `acurast_sr25519`, `acurastsdk`,
 //! `tunnel_client_ffi`); the benchmark keeps its C functions (`bench_cpu`, ...).
 //! The SDK is not part of the Android library: Android uses the Kotlin SDK. The tunnel client is
-//! only part of the Android library: only the Android processor uses it.
+//! part of the Android and iOS libraries only: its bindings exist only for the processors.
 
 acurast_p2p_ffi::uniffi_reexport_scaffolding!();
 acurast_sr25519::uniffi_reexport_scaffolding!();
 #[cfg(not(target_os = "android"))]
 acurastsdk::uniffi_reexport_scaffolding!();
-#[cfg(target_os = "android")]
+#[cfg(any(target_os = "android", target_os = "ios"))]
 tunnel_client_ffi::uniffi_reexport_scaffolding!();
 
 // Links the benchmark, whose C functions (Android and iOS only) are exported as they are.
